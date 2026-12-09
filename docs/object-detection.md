@@ -57,3 +57,35 @@ The interpolation is a triangle filter, which approximates but may differ from O
 The user's 2026-10-11 Apple Silicon Mac mini **release** run detected four people and one bus on the fixed `bus.jpg` photograph. The ten-dimensional MNIST-style checksum is insufficient for object detection: the full five detected boxes and confidences are kept in `benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-bus-observed.json`, including the image dimensions, 640×640 input and the model/image hash provenance.
 
 CI uses `scripts/verify-yolov8n-demo.py` to match detections by **class ID and bounding box** without assuming a stable NMS array order or anchor index. It verifies five expected detections, exact output dimensions and geometry, boxes inside the source-image canvas and tolerance of ±8 original-image pixels per coordinate and ±0.03 absolute confidence. Unit tests intentionally perturb order, boxes, scores and labels to exercise both success and failure. This verifies **numerical regression against the existing implementation**, not correctness against Ultralytics/OpenCV ground truth. Exact source-image box equality and official labeled-detection mAP are still outstanding.
+
+
+## Independent reference comparison (P1-01)
+
+`scripts/reference_yolov8n.py` is an independent Python/OpenCV/ONNX Runtime
+implementation of the letterbox, decode, class-aware NMS and inverse projection.
+`detect-yolov8 ... --trace-dir DIR` dumps the Rust preprocessing tensor and raw
+model output (little-endian f32) so both sides can be compared element by
+element, and `scripts/compare_yolov8n_reference.py` produces a JSON plus
+Markdown difference report against explicit tolerances.
+
+```bash
+python3 scripts/reference_yolov8n.py \
+  --model benchmarks/datasets/detection/yolov8n.onnx \
+  --image benchmarks/datasets/detection/bus.jpg \
+  --out reference.json --dump-dir reference-dump
+cargo run -p modelbox-cli --features onnx -- detect-yolov8 \
+  benchmarks/datasets/detection/yolov8n.onnx \
+  benchmarks/datasets/detection/bus.jpg 0.25 0.45 --trace-dir trace-dump
+python3 scripts/compare_yolov8n_reference.py \
+  --reference reference.json --trace trace-dump/trace.json \
+  --model benchmarks/datasets/detection/yolov8n.onnx \
+  --image benchmarks/datasets/detection/bus.jpg \
+  --reference-dump reference-dump --trace-dump trace-dump \
+  --json comparison.json --markdown comparison.md
+```
+
+Both sides run the same ONNX graph through ONNX Runtime CPU, so this is an
+independent **preprocessing/postprocessing** comparison, not an independent ONNX
+kernel oracle. Measured numbers, the near-tied-anchor analysis and the tolerance
+rationale are in `docs/yolov8n-reference-comparison.md`. The ±8 px / ±0.03
+first-party regression gate above is unchanged.

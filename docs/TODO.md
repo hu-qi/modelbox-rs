@@ -62,6 +62,7 @@
   - 使用独立的 Python/Ultralytics 或参考工具链，分别固定**原始 ONNX logits/boxes**和**post-NMS class/score/原图 xyxy**；清楚说明若双方共用 ORT，它只是独立前后处理实现，**不是独立 ONNX 内核算子 oracle**。
   - 鉴于当前 Rust `image::FilterType::Triangle` 与 OpenCV `INTER_LINEAR` 可能存在差异，需要做像素级输入误差与 box/score 容差分析，不能默认逐元素相等。
   - **验收**：源码、版本、许可证、模型/图像 SHA、环境和阈值可追踪；对 score、box、class 的数值差异有自动化报告；无隐式放宽阈值。
+  - 进行中（PR）：独立 Python/ONNX Runtime 参考管线、f32 原始张量 trace、对比脚本与 CI 同机对照已实现；首次同机 Rust trace 数值报告待 CI 运行（见 `docs/yolov8n-reference-comparison.md`），因此暂不勾选。
 
 - [ ] **P1-02｜带标注的数据集与 mAP**
   - 选择许可和再分发范围清楚的标注子集；校验下载 SHA、类别映射、图像数、标注格式。
