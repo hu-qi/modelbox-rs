@@ -78,12 +78,20 @@ def run_once(binary, graph, text, timeout):
         raise ValueError(
             "run-memory did not return JSON: {}\n{}".format(error, completed.stdout[:400])
         ) from error
+    if not isinstance(payload, dict):
+        raise ValueError("run-memory output is not a JSON object")
     memory = payload.get("memory")
     if not isinstance(memory, dict):
         raise ValueError("run-memory output is missing the memory block")
     missing = [field for field in REQUIRED_FIELDS if field not in memory]
     if missing:
         raise ValueError("memory block is missing fields: {}".format(", ".join(missing)))
+    if memory.get("frames") != 1:
+        # One text argument is passed per process; a different frame count means
+        # the CLI argument contract changed and the report would mix workloads.
+        raise ValueError(
+            "expected a single measured frame, got {!r}".format(memory.get("frames"))
+        )
     return memory
 
 

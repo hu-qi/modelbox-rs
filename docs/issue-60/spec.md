@@ -28,11 +28,13 @@
 
 ### FR-2 `run-memory`（CLI，`mem-profile` feature 门控）
 
-- 用法：`modelbox run-memory <graph.json> <TEXT>`，与 `run`/`run-profile` 一样接受单帧文本输入。
-- 输出：既有 `result`（与 `run` 语义完全一致）+ `memory` 结构化块。
+- 用法：`modelbox run-memory <graph.json> <TEXT ...>`，接受单帧或多帧文本输入（多帧用于观察输出保留内存增长）。
+- 输出：既有 `result`（与 `run`/`run-batch` 语义一致）+ `memory` 结构化块。
+- 区间前固定执行 3 次预热（同一 graph/输入），预热不计入计数并在 `warmup_runs` 中报告。
 - `memory` 字段：
   - `scope`：测量区间（`Runtime::run_plan` 本体，含 worker/channel 建立与输出捕获；
-    不含 graph JSON 读取解析、plan 编译、结果 JSON 序列化）。
+    不含 graph JSON 读取解析、plan 编译、输入帧构造、预热、结果 JSON 序列化）。
+  - `frames` / `warmup_runs`：本次帧数与区间外预热次数。
   - `allocations` / `deallocations` / `reallocations`：分配/释放/重分配**次数**。
   - `allocated_bytes` / `deallocated_bytes`：请求字节数累计。
   - `live_bytes_before` / `live_bytes_after` / `live_bytes_delta`：活动字节量（保留内存）。
@@ -62,8 +64,9 @@
 ### FR-5 基线与 CI
 
 - 归档一份**真实测得**的基线 JSON（本机构建 + 脚本产物，含环境与限制说明）。
-- CI：`rust` job 增加 `run-memory` 冒烟（三平台）；`studio` job 增加脚本可复现性冒烟
-  （3 次独立进程 + `--assert-reproducible`）。
+- CI 接入片段（`rust` job 三平台 `run-memory` 冒烟 + `studio` job 脚本可复现性冒烟）写入
+  `docs/memory-profiling.md` §7；**本轮未提交 workflow 改动**——会话 token 缺 GitHub `workflow` scope，
+  推送被平台拒绝，需具备该权限的维护者在合并前追加。
 - 脚本单测并入既有 `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`。
 
 ## 4. 非功能需求

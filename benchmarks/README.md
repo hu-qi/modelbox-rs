@@ -82,6 +82,19 @@ This is one step toward lower-copy CPU dataflows. It does **not** change ONNX te
 
 The preceding optimization's local Apple Silicon 9-round measurements are archived in [baselines/2026-10-11-macos-arm64-owned-dispatch-observed.json](baselines/2026-10-11-macos-arm64-owned-dispatch-observed.json). They are **one invocation**, not a statistically controlled A/B estimate.
 
+## Memory profiling (allocation counters and RSS)
+
+`run-memory` (opt-in `mem-profile` feature) measures allocation/deallocation/reallocation counts, allocated bytes, live bytes, peak live bytes and resident set size around one `Runtime::run_plan` window. Full semantics, platform limits and the reproducible workflow are documented in [../docs/memory-profiling.md](../docs/memory-profiling.md).
+
+```bash
+cargo build --release -p modelbox-cli --features mem-profile
+python3 scripts/profile_memory.py --binary target/release/modelbox \
+  --graph examples/hello.json --text studio-memory --repeats 7 \
+  --out memory-report.json --assert-reproducible
+```
+
+Every repeat runs in a fresh process (peak RSS is a process-lifetime value), and the CLI warms the same graph up three times outside the measured window to retire std's process-scoped lazy initialization. Record the git commit, `rustc -V`, OS/machine, build profile, graph SHA256 and repeats with every result; compare only same-build, same-machine reports. The archived Linux baseline is [baselines/2026-12-09-linux-x86_64-memory-hello.json](baselines/2026-12-09-linux-x86_64-memory-hello.json). Allocation counters are Rust-side only (no ONNX Runtime `malloc`), process-wide (no per-node attribution), and carry no timing data.
+
 ## Trained MNIST CNN CPU workload
 
 A genuinely trained MNIST convolutional network is checked in as `examples/mnist.onnx` (26,454 bytes, upstream Microsoft ONNX Runtime inference-examples, MIT license). The fixture `examples/mnist-1-input.json` is a deterministic, **hand-generated digit-like grayscale image**, not a labeled MNIST evaluation sample.

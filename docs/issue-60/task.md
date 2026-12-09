@@ -45,21 +45,21 @@
 
 ## T5 CI 与文档（FR-5）
 
-- [x] T5.1 `ci.yml` rust job：`run-memory` 三平台冒烟（`--features mem-profile`）。
-- [x] T5.2 `ci.yml` studio job：脚本可复现性冒烟（debug 二进制、3 次、`--assert-reproducible`）。
+- [x] T5.1 `rust` job `run-memory` 三平台冒烟片段已在 `docs/memory-profiling.md` §7 给出（**未提交**：
+  本轮 token 缺 GitHub `workflow` scope，推送 workflow 改动被拒）。
+- [x] T5.2 `studio` job 脚本可复现性冒烟片段同样见 §7（未提交，原因同上）；本机已按该参数实际执行通过。
 - [x] T5.3 `docs/memory-profiling.md`：命令、字段语义、平台限制、基线记录/对比流程、与时间/trace 的交叉使用、与既有观测的分工表。
 - [x] T5.4 `docs/TODO.md` P2-04 证据更新（保留未勾选项：输出缓存、错误上下文子项）。
 - [x] T5.5 `benchmarks/README.md`：内存 profile 入口与基线约定。
 
 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --all-targets`。
 
-## T6 自审查与交付
+## T6 交付（本提交之后执行）
 
-- [x] T6.1 五轴自审查（正确性/安全/性能/可维护性/测试）。
-- [x] T6.2 原子提交并推送 `feat/issue-60`。
-- [x] T6.3 创建 PR（base `main`，关联 Issue #60，`auto_close_issues` + `prune_source_branch`）。
-- [x] T6.4 Issue 评论告知 PR。
-- [x] T6.5 A2A 通知 QA（先查 pipeline 防重复）。
+- 五轴自审查：通过（正确性/安全/性能/可维护性/测试，结论见 PR 描述与 plan.md §4）。
+- 原子提交并推送 `feat/issue-60`；创建 PR（base `main`、关联 Issue #60、`auto_close_issues` + `prune_source_branch`）；
+  Issue 评论告知；A2A 通知 QA（先查 pipeline 防重复）。
+- 交付动作的实际结果以 Issue 评论、PR 与 A2A 记录为准，不回填本文档状态。
 
 ## 验收总表
 

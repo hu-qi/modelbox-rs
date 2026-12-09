@@ -59,9 +59,10 @@ Release 基准（`bench-*`、`bench-compare-yolov8` 等）会带上原子计数�
 
 `run-memory` 先 `compile` 再在 `run_plan` 前后取快照，因此 `memory.scope` 精确为
 **图执行本身**（worker/channel 建立、worker 线程、帧处理、输出捕获），
-排除 graph JSON 读取/解析、plan 编译、结果 JSON 序列化。这样：
+排除 graph JSON 读取/解析、plan 编译、输入帧构造、结果 JSON 序列化，并在区间前做 3 次同图预热
+以退休 std 线程/TLS 的进程级懒初始化（否则新建进程的第一次窗口会多出一次性分配）。这样：
 - 同一 graph 的分配计数在不同机器/重复运行之间稳定（确定性）；
-- 不会把 CLI 启动、serde 反序列化抖动计入「运行时内存」。
+- 不会把 CLI 启动、serde 反序列化抖动、输入准备计入「运行时内存」。
 
 ### 2.6 基线对比判定
 
