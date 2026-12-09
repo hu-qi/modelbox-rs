@@ -8,7 +8,7 @@ use image::{imageops::FilterType, RgbImage};
 use modelbox_core::{FlowError, GraphSpec, OnnxCpuFlowUnit, Runtime, TensorF32, Value};
 use serde_json::json;
 
-use crate::yolo_post;
+use crate::{yolo_post, yolo_trace};
 
 const SIDE: u32 = 640;
 const PIXELS: usize = (SIDE as usize) * (SIDE as usize);
@@ -158,6 +158,15 @@ pub(crate) fn project_xyxy(coords: [f32; 4], geometry: Letterbox) -> [f32; 4] {
 }
 
 pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
+    let mut args = args;
+    let mut trace_dir = None;
+    if let Some(position) = args.iter().position(|value| value == "--trace-dir") {
+        if position + 1 >= args.len() {
+            return Err(invalid("--trace-dir requires a directory argument"));
+        }
+        trace_dir = Some(args.remove(position + 1));
+        args.remove(position);
+    }
     if !(2..=4).contains(&args.len()) {
         return Err(invalid(crate::usage()));
     }
@@ -174,6 +183,11 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
     let (model_path, image_path) = (&args[0], &args[1]);
     let raw_image = image::open(image_path).map_err(invalid)?;
     let (tensor, geometry) = letterbox(&raw_image.to_rgb8())?;
+    let trace_input = if trace_dir.is_some() {
+        Some(tensor.clone())
+    } else {
+        None
+    };
 
     let mut runtime = Runtime::default();
     runtime
@@ -194,6 +208,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
     }
     let detections = yolo_post::decode(output, SIDE as usize, SIDE as usize, confidence, iou, 300)?;
     let mut objects = Vec::new();
+    let mut traced = Vec::new();
     for detection in detections {
         let box_xyxy = project_xyxy(detection.xyxy, geometry);
         if box_xyxy[2] <= box_xyxy[0] || box_xyxy[3] <= box_xyxy[1] {
@@ -203,6 +218,14 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
             "class_id": detection.class_id,
             "class_name": COCO80[detection.class_id],
             "confidence": detection.confidence,
+            "xyxy": box_xyxy,
+            "candidate_index": detection.anchor
+        }));
+        traced.push(json!({
+            "class_id": detection.class_id,
+            "class_name": COCO80[detection.class_id],
+            "confidence": detection.confidence,
+            "xyxy_model": detection.xyxy,
             "xyxy": box_xyxy,
             "candidate_index": detection.anchor
         }));
@@ -234,6 +257,54 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
             "warning": "Trained weights may be AGPL-3.0; verify your model's license. Triangle RGB interpolation differs slightly from OpenCV/Ultralytics. This demo is not a labeled mAP or independent numerical-accuracy evaluation."
         }))?
     );
+    if let (Some(dir), Some(input_tensor)) = (trace_dir, trace_input) {
+        let metadata = json!({
+            "schema_version": 1,
+            "kind": "rust-detect-yolov8-trace",
+            "model_path": model_path,
+            "image_path": image_path,
+            "source_image_width": geometry.source_width,
+            "source_image_height": geometry.source_height,
+            "model_input_shape": input_tensor.shape(),
+            "model_output_shape": output.shape(),
+            "letterbox": {
+                "gain": geometry.gain,
+                "left": geometry.pad_left,
+                "top": geometry.pad_top,
+                "scaled_width": geometry.scaled_width,
+                "scaled_height": geometry.scaled_height,
+                "padding_rgb": [114,114,114],
+                "resize_filter": "triangle_approximation_of_cv2_linear"
+            },
+            "preprocess": {
+                "input_shape": input_tensor.shape(),
+                "color_order": "RGB",
+                "scale": 1.0 / 255.0,
+                "resize": "image::FilterType::Triangle",
+                "padding_rgb": [114,114,114]
+            },
+            "postprocess": {
+                "confidence_threshold": confidence,
+                "iou_threshold": iou,
+                "max_detections": 300,
+                "class_aware_nms": true,
+                "pre_nms_top_k": 3000
+            },
+            "input_tensor": {
+                "shape": input_tensor.shape(),
+                "dtype": "f32_le",
+                "count": input_tensor.data().len()
+            },
+            "raw_output": {
+                "shape": output.shape(),
+                "dtype": "f32_le",
+                "count": output.data().len()
+            },
+            "detections": traced,
+            "detection_count": traced.len()
+        });
+        yolo_trace::write(&dir, &input_tensor, output, metadata)?;
+    }
     Ok(())
 }
 
