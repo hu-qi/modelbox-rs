@@ -14,6 +14,8 @@ mod bench_yolo;
 mod bench_yolo_compare;
 #[cfg(feature = "onnx")]
 mod bench_yolo_transport;
+#[cfg(feature = "mem-profile")]
+mod memory_profile;
 #[cfg(feature = "onnx")]
 mod mnist_eval;
 #[cfg(feature = "onnx")]
@@ -42,6 +44,7 @@ fn usage() -> &'static str {
   modelbox run-trace <graph.json> <TEXT>
   modelbox run-transport <graph.json> <TEXT>
   modelbox run-edges <graph.json> <TEXT>
+  modelbox run-memory <graph.json> <TEXT ...>   (requires --features mem-profile)
   modelbox run-batch <graph.json> <TEXT ...>
   modelbox infer <model.onnx> <tensor.json>   (requires --features onnx)
   modelbox infer-mnist-png <model.onnx> <28x28-grayscale.png>   (requires --features onnx)
@@ -232,6 +235,8 @@ fn execute() -> Result<(), FlowError> {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             }
         }
+        #[cfg(feature = "mem-profile")]
+        "run-memory" => memory_profile::run(args.collect())?,
         _ => return Err(FlowError::Execution(usage().to_owned())),
     }
     Ok(())

@@ -1,0 +1,294 @@
+{
+  "aggregate": {
+    "allocated_bytes": {
+      "max": 7679,
+      "median": 7391,
+      "min": 7391
+    },
+    "allocations": {
+      "max": 69,
+      "median": 65,
+      "min": 65
+    },
+    "deallocated_bytes": {
+      "max": 7098,
+      "median": 6810,
+      "min": 6810
+    },
+    "deallocations": {
+      "max": 67,
+      "median": 63,
+      "min": 63
+    },
+    "live_bytes_after": {
+      "max": 6099,
+      "median": 6099,
+      "min": 6099
+    },
+    "peak_live_bytes": {
+      "max": 11870,
+      "median": 11263,
+      "min": 11250
+    },
+    "peak_rss_kb": {
+      "max": 1476,
+      "median": 1416,
+      "min": 1208
+    },
+    "reallocations": {
+      "max": 3,
+      "median": 3,
+      "min": 3
+    }
+  },
+  "caveats": [
+    "Counters are process-wide deltas of a counting global allocator; they are not per-node attribution.",
+    "peak_live_bytes is a process-lifetime peak of live bytes and is scheduler dependent; it is an upper bound for the measured window, not a per-run maximum.",
+    "peak_rss_kb comes from the OS and is only exposed on Linux (/proc/self/status VmHWM); other platforms report null.",
+    "A few transient allocations inside std's thread/TLS initialization can differ between debug processes; compare Release builds for regression work.",
+    "This report measures memory only. It carries no latency data and does not replace run-profile, run-trace, run-transport or run-edges."
+  ],
+  "environment": {
+    "git_commit": "a7836a2d913591bc1df5a02ed99975b8707ff1a5",
+    "git_dirty_tracked_files": false,
+    "machine": "x86_64",
+    "os": "Linux 5.15.0-173-generic",
+    "platform": "linux",
+    "profile": "release",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "generated_at": "2026-12-09T15:49:29Z",
+  "report": "modelbox-memory-profile",
+  "reproducibility": {
+    "exactly_identical": false,
+    "fields": {
+      "allocated_bytes": {
+        "allowed_spread": 369.55,
+        "identical": false,
+        "samples": 7,
+        "spread": 288,
+        "within_tolerance": true
+      },
+      "allocations": {
+        "allowed_spread": 4,
+        "identical": false,
+        "samples": 7,
+        "spread": 4,
+        "within_tolerance": true
+      },
+      "deallocated_bytes": {
+        "allowed_spread": 340.5,
+        "identical": false,
+        "samples": 7,
+        "spread": 288,
+        "within_tolerance": true
+      },
+      "deallocations": {
+        "allowed_spread": 4,
+        "identical": false,
+        "samples": 7,
+        "spread": 4,
+        "within_tolerance": true
+      },
+      "live_bytes_after": {
+        "allowed_spread": 304.95,
+        "identical": true,
+        "samples": 7,
+        "spread": 0,
+        "within_tolerance": true
+      },
+      "peak_live_bytes": {
+        "allowed_spread": 1126.3,
+        "identical": false,
+        "samples": 7,
+        "spread": 620,
+        "within_tolerance": true
+      },
+      "peak_rss_kb": {
+        "allowed_spread": 424.8,
+        "identical": false,
+        "samples": 7,
+        "spread": 268,
+        "within_tolerance": true
+      },
+      "reallocations": {
+        "allowed_spread": 4,
+        "identical": true,
+        "samples": 7,
+        "spread": 0,
+        "within_tolerance": true
+      }
+    },
+    "reproducible_within_tolerance": true,
+    "tolerances": {
+      "absolute_count_slack": 4,
+      "count_tolerance": 0.05,
+      "live_bytes_tolerance": 0.1,
+      "rss_tolerance": 0.3
+    }
+  },
+  "runs": [
+    {
+      "allocated_bytes": 7391,
+      "allocations": 65,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 6810,
+      "deallocations": 63,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11250,
+      "peak_rss_kb": 1476,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1476,
+      "rss_kb_before": 1476,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    },
+    {
+      "allocated_bytes": 7679,
+      "allocations": 69,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 7098,
+      "deallocations": 67,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11407,
+      "peak_rss_kb": 1436,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1436,
+      "rss_kb_before": 1428,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    },
+    {
+      "allocated_bytes": 7391,
+      "allocations": 65,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 6810,
+      "deallocations": 63,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11287,
+      "peak_rss_kb": 1372,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1372,
+      "rss_kb_before": 1372,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    },
+    {
+      "allocated_bytes": 7679,
+      "allocations": 69,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 7098,
+      "deallocations": 67,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11870,
+      "peak_rss_kb": 1416,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1416,
+      "rss_kb_before": 1412,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    },
+    {
+      "allocated_bytes": 7535,
+      "allocations": 67,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 6954,
+      "deallocations": 65,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11263,
+      "peak_rss_kb": 1432,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1432,
+      "rss_kb_before": 1428,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    },
+    {
+      "allocated_bytes": 7391,
+      "allocations": 65,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 6810,
+      "deallocations": 63,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11250,
+      "peak_rss_kb": 1208,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1208,
+      "rss_kb_before": 1208,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    },
+    {
+      "allocated_bytes": 7391,
+      "allocations": 65,
+      "counters_are_process_wide": true,
+      "deallocated_bytes": 6810,
+      "deallocations": 63,
+      "frames": 1,
+      "live_bytes_after": 6099,
+      "live_bytes_before": 5518,
+      "live_bytes_delta": 581,
+      "notes": "Counters are process-wide deltas of the counting global allocator and include every thread of the run, not per-node attribution. peak_live_bytes is a process-lifetime peak of live bytes, therefore an upper bound for this window. RSS values are OS observations; peak RSS is only available where the OS exposes it.",
+      "peak_live_bytes": 11250,
+      "peak_rss_kb": 1380,
+      "platform": "linux",
+      "reallocations": 3,
+      "rss_kb_after": 1380,
+      "rss_kb_before": 1380,
+      "rss_source": "procfs:/proc/self/status",
+      "scope": "Runtime::run_plan: worker/channel setup, worker threads, frame processing and output capture; excludes graph JSON read/parse, plan compilation, warmup runs, CLI startup and result JSON serialization",
+      "warmup_runs": 3
+    }
+  ],
+  "schema_version": 1,
+  "settings": {
+    "absolute_count_slack": 4,
+    "cli_warmup_runs": 3,
+    "count_tolerance": 0.05,
+    "frames": 1,
+    "live_bytes_tolerance": 0.1,
+    "repeats": 7,
+    "rss_tolerance": 0.3
+  },
+  "workload": {
+    "graph": "examples/hello.json",
+    "graph_sha256": "b7b1f5daf45744b4293e62904b553d0a2fb3be209c38b24f3434925f4131c322",
+    "text": "studio-memory"
+  }
+}

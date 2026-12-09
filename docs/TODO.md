@@ -93,6 +93,7 @@
 - [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：当前仅**一进一出、f32**；待扩展多输入/输出、动态 shape、其他 dtype、设备 Provider，所有扩展必须有模型和跨平台测试。不要先声称支持 SSD/Segmentation 等多输出模型。
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
+  - **已交付**（#60）：`run-memory` 提供分配/释放/重分配次数、活动字节、RSS 与 Linux 峰值 RSS，配合 `scripts/profile_memory.py` 做可复现采样与基线对比，见 [memory-profiling.md](memory-profiling.md)；时序维度见 [runtime-telemetry.md](runtime-telemetry.md)。**仍缺**：独立的输出缓存策略（池化/复用）与统一错误上下文的结构化扩展——本项保持未勾选。
 - [x] **P2-05｜版本/兼容**：原生 Graph JSON Schema `0.1`、legacy DOT/TOML 只读子集 `0.1`、FlowUnit Rust API `0.1` 的版本与稳定级别已在 [versioning.md](versioning.md) 文档化，并通过 `modelbox compatibility --json` 机读输出与 `tests/compatibility.rs` 校验；C ABI 仅为 v0.5 规划（`c_abi_version = null`），**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力（`cpp_abi_binary_compatible = false`）。
 - [ ] **P2-06｜构建/CI 保障**：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
 
@@ -112,6 +113,10 @@
 - [x] **PR #22–#23**：同 ONNX Session Graph/Direct 配对实验，Mac `direct=18.711353 ms`、`graph=20.215028 ms`，差 **1.503675 ms（8.04%）**，21 个差值全为正，模型输出最大元素差 0；建立 4.9152 MB 无模型传输控制。
 - [x] **PR #24**：对 Owned Graph/Direct identity 加入 **buffer pointer 不变**断言及单元测试，证明该控制路径不会悄悄复制大输入；**不代表 ORT 内部零拷贝**。
 - [x] 已核对 `main@22f0e129270b`、GitHub Actions run `38107754576`：跨平台 **5/5** 全部成功。
+- [x] **#60（内存可观测性）**：`run-memory`（`mem-profile` feature）实测 `examples/hello.json` 单帧 Release
+  `allocations` 中位 **65**、`allocated_bytes` **7391**、`live_bytes_after` **6099**、`peak_live_bytes` **11263**、
+  `peak_rss_kb` **1416**（Linux）；基线 [baselines/2026-12-09-linux-x86_64-memory-hello.json](../benchmarks/baselines/2026-12-09-linux-x86_64-memory-hello.json)
+  与流程见 [memory-profiling.md](memory-profiling.md)。**不代表**稳态内存或跨硬件指标。
 - [x] **Issue #56（P1-04）**：许可证核查清单 `docs/licensing.md` + 机器可读 `third_party/asset-manifest.json` + CI 校验 `scripts/verify_licensing.py`；明确 AGPL-3.0 义务、再分发禁止项与“可下载 ≠ 可自由商用”。
 
 ## 新窗口开发协作规则 / Definition of Done

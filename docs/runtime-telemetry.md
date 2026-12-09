@@ -83,3 +83,12 @@ not exposed yet. Collection adds overhead and is not a Release benchmark.
 These events are an attribution foundation; future work can integrate Edge
 visualizations in Studio and explore tighter queue-residence instrumentation
 without mislabeling send-attempt intervals as exact enqueue timestamps.
+
+## Memory dimension (complementary)
+
+All commands above measure **time**. Allocation counts, live bytes, retained
+output memory and resident set size are measured separately by
+`modelbox run-memory` (opt-in `mem-profile` feature); see
+[memory-profiling.md](memory-profiling.md) for field semantics, platform limits
+and the reproducible baseline workflow. Do not mix the two dimensions: memory
+counters carry no timestamps and must not be used to attribute latency.
