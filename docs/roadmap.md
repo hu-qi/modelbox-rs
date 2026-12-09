@@ -67,10 +67,14 @@ MVP exit gate: edit → validate → save → reload → execute the original he
 
 ## v0.3 — Edge AI
 
-- Rockchip RK3588/RKNN as first NPU target, strictly versioned vendor integration.
-- GStreamer/FFmpeg video pipeline adapter; RTSP disconnect/reconnect tests.
-- Device buffer ownership, allocation failure recovery and teardown.
-- Long-running soak tests plus watchdog/process supervision.
+- [x] Host-side edge integration skeleton: device buffer ownership/recovery/teardown, RTSP
+  reconnect state machine, watchdog heartbeat supervision, RKNN backend contract with a
+  deterministic simulated backend, and `modelbox edge-sim` reproducible evidence.
+- [ ] Rockchip RK3588/RKNN as first NPU target, strictly versioned vendor integration (real
+  vendor FFI adapter pending board validation).
+- [ ] GStreamer/FFmpeg video pipeline adapter; RTSP disconnect/reconnect against a real socket.
+- [ ] Real device buffer allocation failure recovery and teardown verified on RK3588 hardware.
+- [ ] Long-running soak tests plus watchdog/process supervision on real hardware.
 
 Exit gate: real RK3588 board tests and reproducible evidence of clean restart/stop under injected failures.
 

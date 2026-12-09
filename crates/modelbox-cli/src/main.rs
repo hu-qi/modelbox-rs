@@ -14,6 +14,7 @@ mod bench_yolo;
 mod bench_yolo_compare;
 #[cfg(feature = "onnx")]
 mod bench_yolo_transport;
+mod edge_sim;
 #[cfg(feature = "mem-profile")]
 mod memory_profile;
 #[cfg(feature = "onnx")]
@@ -37,6 +38,7 @@ fn usage() -> &'static str {
   modelbox demo [TEXT ...]
   modelbox catalog --json
   modelbox validate <graph.json>
+  modelbox edge-sim
   modelbox compatibility --json
   modelbox run <graph.json> <TEXT>
   modelbox run-value <graph.json> <typed-value.json>
@@ -92,6 +94,7 @@ fn execute() -> Result<(), FlowError> {
     }
     let runtime = Runtime::default();
     match command.as_str() {
+        "edge-sim" => edge_sim::run()?,
         "postprocess-yolo" => yolo_post::run(args.collect())?,
         #[cfg(feature = "onnx")]
         "detect-yolov8" => yolo_infer::run(args.collect())?,

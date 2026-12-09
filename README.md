@@ -64,6 +64,19 @@ See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [contr
 
 Licensed under Apache-2.0. See LICENSE and NOTICE. No upstream C++ source is copied in this prototype. Original ModelBox trademarks and third-party SDKs remain with their respective owners.
 
+## v0.3 edge runtime skeleton
+
+Host-side, deterministic edge runtime contracts for the v0.3 milestone:
+
+```bash
+cargo run -p modelbox-cli -- edge-sim
+```
+
+This exercises device-buffer ownership/recovery/teardown, a simulated RKNN backend session,
+RTSP reconnect state machine, and watchdog supervision. It emits JSON with `hardware: false`.
+Real RK3588/RKNN, GStreamer/FFmpeg and RTSP hardware tests are not yet performed; the board
+collection script is `scripts/rk3588-edge-smoke.sh`.
+
 ## Experimental v0.2 ONNX CPU feature
 
 Default tests still run without ONNX Runtime. Opt in for a real ONNX Runtime CPU inference using the checked-in synthetic Relu model:

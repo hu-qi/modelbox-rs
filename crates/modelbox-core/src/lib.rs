@@ -5,6 +5,7 @@
 
 mod compatibility;
 mod cpu_buffer;
+pub mod edge;
 mod error;
 mod flow_unit;
 mod graph;
