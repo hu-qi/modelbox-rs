@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::device_buffer::{DeviceBufferPool, DevicePoolStats};
+use super::device_buffer::{DeviceBufferPool, DeviceLease, DevicePoolStats};
 use crate::{FlowError, Result};
 
 pub trait RknnBackend {
@@ -78,6 +78,11 @@ pub struct RknnSessionStats {
 
 /// Inference session that acquires a device buffer lease for every run and
 /// releases it on both success and error paths.
+///
+/// Capture/decoder stages may pre-stage buffers with [`RknnSession::reserve_buffer`].
+/// If a run finds the pool exhausted, [`RknnSession::infer`] resets the device
+/// context, which invalidates those pre-staged leases; callers must re-reserve
+/// after a recovery.
 pub struct RknnSession<B: RknnBackend> {
     backend: B,
     pool: DeviceBufferPool,
@@ -120,7 +125,20 @@ impl<B: RknnBackend> RknnSession<B> {
         self.pool.stats()
     }
 
-    pub fn teardown(mut self) -> usize {
+    /// Pre-stage a device buffer lease, e.g. for a capture/decoder stage that
+    /// keeps memory reserved while the session runs. Fails when the pool has
+    /// no free buffer; this path never triggers a recovery because evicting
+    /// leases behind the caller's back would be unsafe outside `infer`.
+    pub fn reserve_buffer(&mut self) -> Result<DeviceLease> {
+        self.pool.acquire()
+    }
+
+    /// Release a lease obtained from [`RknnSession::reserve_buffer`].
+    pub fn release_buffer(&mut self, lease: DeviceLease) -> Result<()> {
+        self.pool.release(lease)
+    }
+
+    pub fn teardown(mut self) -> Result<usize> {
         self.pool.teardown()
     }
 }
@@ -153,16 +171,35 @@ mod tests {
     }
 
     #[test]
-    fn exhausted_pool_recovers() {
+    fn exhausted_pool_recovers_before_inference() {
+        // A capture stage holds the only buffer; inference cannot proceed until
+        // the session resets the device context (the reachable recovery path).
+        let mut session = RknnSession::open(backend(), 1).unwrap();
+        let staged = session.reserve_buffer().unwrap();
+        assert_eq!(session.pool_stats().in_use, 1);
+        let output = session.infer(&[9, 8, 7, 6]).unwrap();
+        assert_eq!(output, vec![10, 9, 8, 7]);
+        assert_eq!(session.pool_stats().recoveries, 1);
+        assert_eq!(session.pool_stats().recovered_allocations, 1);
+        // Recovery invalidated the pre-staged lease and the run released its own.
+        assert_eq!(session.pool_stats().in_use, 0);
+        assert!(session.release_buffer(staged).is_ok());
+        assert_eq!(session.pool_stats().stale_releases, 1);
+        assert_eq!(session.stats().runs, 1);
+    }
+
+    #[test]
+    fn single_run_does_not_trigger_recovery() {
         let mut session = RknnSession::open(backend(), 1).unwrap();
         let first = session.infer(&[9, 8, 7, 6]).unwrap();
         assert_eq!(first, vec![10, 9, 8, 7]);
+        assert_eq!(session.pool_stats().recoveries, 0);
         assert_eq!(session.pool_stats().recovered_allocations, 0);
     }
 
     #[test]
     fn teardown_releases_device_buffers() {
         let session = RknnSession::open(backend(), 2).unwrap();
-        assert_eq!(session.teardown(), 0);
+        assert_eq!(session.teardown().unwrap(), 0);
     }
 }

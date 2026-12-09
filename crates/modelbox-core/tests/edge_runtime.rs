@@ -16,7 +16,7 @@ fn simulated_rknn_session_owns_and_releases_device_buffers() {
     assert_eq!(session.pool_stats().in_use, 0);
     assert_eq!(session.pool_stats().acquisitions, 5);
     assert_eq!(session.pool_stats().releases, 5);
-    assert_eq!(session.teardown(), 0);
+    assert_eq!(session.teardown().unwrap(), 0);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn watchdog_restart_is_reported_after_sustained_stall() {
         dog.check(1600).unwrap(),
         WatchdogVerdict::Restart { misses: 2 }
     );
-    dog.restart(1700);
+    dog.restart(1700).unwrap();
     assert_eq!(dog.check(1800).unwrap(), WatchdogVerdict::Healthy);
     assert_eq!(dog.stats().restarts, 1);
 }

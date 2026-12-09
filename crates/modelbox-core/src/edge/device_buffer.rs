@@ -5,13 +5,21 @@
 //! follow: every lease carries a slot generation, a device-context reset bumps
 //! the pool epoch, and leases from before a reset become stale and unusable.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{FlowError, Result};
 
+static NEXT_POOL_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Opaque, copyable ownership token for one leased device buffer.
+///
+/// `pool_id` binds the lease to the pool that issued it, so a lease can never
+/// be mistaken for one from a different pool with identical slot/epoch state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceLease {
+    pub pool_id: u64,
     pub slot: usize,
     pub epoch: u64,
     pub generation: u64,
@@ -44,6 +52,7 @@ struct Slot {
 /// outstanding lease and bumping the epoch) when the pool is exhausted, then
 /// retries once. Callers holding pre-reset leases observe them as stale.
 pub struct DeviceBufferPool {
+    pool_id: u64,
     capacity: usize,
     buffer_bytes: usize,
     slots: Vec<Slot>,
@@ -71,6 +80,7 @@ impl DeviceBufferPool {
             )));
         }
         Ok(Self {
+            pool_id: NEXT_POOL_ID.fetch_add(1, Ordering::Relaxed),
             capacity,
             buffer_bytes,
             slots: vec![Slot::default(); capacity],
@@ -122,17 +132,33 @@ impl DeviceBufferPool {
         Ok(lease)
     }
 
-    /// Whether a lease is still valid for the current device epoch.
+    pub fn pool_id(&self) -> u64 {
+        self.pool_id
+    }
+
+    /// Whether a lease was issued by this pool and is still valid for the
+    /// current device epoch. Leases from other pools are never live here.
     pub fn is_live(&self, lease: DeviceLease) -> bool {
         !self.closed
+            && lease.pool_id == self.pool_id
             && lease.epoch == self.epoch
             && lease.slot < self.capacity
             && lease.generation == self.slots[lease.slot].generation
             && self.slots[lease.slot].used
     }
 
-    /// Release a lease. Stale leases are counted but never free a live slot.
+    /// Release a lease.
+    ///
+    /// A lease from another pool is rejected with an explicit error and counted
+    /// in `stale_releases`; it never touches this pool's slots. A same-pool
+    /// lease invalidated by a later recovery is counted but is a no-op.
     pub fn release(&mut self, lease: DeviceLease) -> Result<()> {
+        if lease.pool_id != self.pool_id {
+            self.stats.stale_releases += 1;
+            return Err(FlowError::Execution(
+                "device lease belongs to a different buffer pool".to_owned(),
+            ));
+        }
         if !self.is_live(lease) {
             self.stats.stale_releases += 1;
             return Ok(());
@@ -154,15 +180,15 @@ impl DeviceBufferPool {
     }
 
     /// Release everything and mark the pool closed. Idempotent.
-    pub fn teardown(&mut self) -> usize {
+    pub fn teardown(&mut self) -> Result<usize> {
         if self.closed {
-            return 0;
+            return Ok(0);
         }
         let freed = self.in_use;
-        let _ = self.reset_slots();
+        self.reset_slots()?;
         self.closed = true;
         self.stats.teardowns += 1;
-        freed
+        Ok(freed)
     }
 
     fn ensure_open(&self) -> Result<()> {
@@ -183,6 +209,7 @@ impl DeviceBufferPool {
         self.stats.in_use = self.in_use;
         self.stats.acquisitions += 1;
         Some(DeviceLease {
+            pool_id: self.pool_id,
             slot,
             epoch: self.epoch,
             generation: entry.generation,
@@ -257,13 +284,40 @@ mod tests {
     fn teardown_is_idempotent_and_closes_pool() {
         let mut pool = DeviceBufferPool::new(2, 256).unwrap();
         let lease = pool.acquire().unwrap();
-        assert_eq!(pool.teardown(), 1);
+        assert_eq!(pool.teardown().unwrap(), 1);
         assert!(!pool.is_open());
         assert!(!pool.is_live(lease));
-        assert_eq!(pool.teardown(), 0);
+        assert_eq!(pool.teardown().unwrap(), 0);
         assert!(pool.acquire().is_err());
         assert!(pool.recover().is_err());
         assert_eq!(pool.stats().teardowns, 1);
+    }
+
+    #[test]
+    fn lease_from_another_pool_is_rejected_without_touching_slots() {
+        let mut pool_a = DeviceBufferPool::new(1, 128).unwrap();
+        let mut pool_b = DeviceBufferPool::new(1, 128).unwrap();
+        let lease_a = pool_a.acquire().unwrap();
+        let lease_b = pool_b.acquire().unwrap();
+        assert_ne!(lease_a.pool_id, lease_b.pool_id);
+        assert_eq!(lease_a.slot, lease_b.slot);
+        assert_eq!(lease_a.epoch, lease_b.epoch);
+        assert_eq!(lease_a.generation, lease_b.generation);
+        assert!(!pool_b.is_live(lease_a));
+
+        assert!(pool_b.release(lease_a).is_err());
+        assert_eq!(pool_b.stats().stale_releases, 1);
+        assert_eq!(pool_b.stats().releases, 0);
+        assert!(pool_b.is_live(lease_b));
+        assert_eq!(pool_b.stats().in_use, 1);
+        assert!(pool_b.acquire().is_err());
+
+        pool_b.release(lease_b).unwrap();
+        let next = pool_b.acquire().unwrap();
+        assert_eq!(next.slot, lease_b.slot);
+        assert_eq!(next.generation, lease_b.generation + 1);
+        pool_a.release(lease_a).unwrap();
+        assert_eq!(pool_a.stats().releases, 1);
     }
 
     #[test]

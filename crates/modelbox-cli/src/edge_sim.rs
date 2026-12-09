@@ -14,7 +14,7 @@ pub fn run() -> Result<()> {
     let output = session.infer(&input)?;
     let rknn_stats = session.stats();
     let pool_stats = session.pool_stats();
-    let released = session.teardown();
+    let released = session.teardown()?;
 
     let mut recovery_pool = DeviceBufferPool::new(1, 64)?;
     let first = recovery_pool.acquire()?;
@@ -34,7 +34,7 @@ pub fn run() -> Result<()> {
     let healthy = watchdog.check(500)?;
     let late = watchdog.check(2000)?;
     let restart = watchdog.check(2600)?;
-    watchdog.restart(2700);
+    watchdog.restart(2700)?;
     let after_restart = watchdog.check(2800)?;
     let watchdog_stats = watchdog.stats();
 

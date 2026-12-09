@@ -127,10 +127,20 @@ impl Watchdog {
     }
 
     /// Acknowledge an external restart and resume supervision at `now_ms`.
-    pub fn restart(&mut self, now_ms: u64) {
+    /// Timestamps must not move backwards relative to the last heartbeat or
+    /// restart, so a late-arriving restart cannot mask a later stall.
+    pub fn restart(&mut self, now_ms: u64) -> Result<()> {
+        if let Some(last) = self.last_beat_ms {
+            if now_ms < last {
+                return Err(FlowError::Execution(
+                    "watchdog restart timestamp moved backwards".to_owned(),
+                ));
+            }
+        }
         self.last_beat_ms = Some(now_ms);
         self.misses = 0;
         self.stats.restarts += 1;
+        Ok(())
     }
 }
 
@@ -189,9 +199,24 @@ mod tests {
         let mut dog = watchdog();
         dog.beat(0).unwrap();
         let _ = dog.check(5000).unwrap();
-        dog.restart(6000);
+        dog.restart(6000).unwrap();
         assert_eq!(dog.check(6500).unwrap(), WatchdogVerdict::Healthy);
         assert_eq!(dog.stats().restarts, 1);
+    }
+
+    #[test]
+    fn restart_rejects_backwards_timestamp() {
+        let mut dog = watchdog();
+        dog.beat(5000).unwrap();
+        assert!(dog.restart(1000).is_err());
+        assert_eq!(dog.stats().restarts, 0);
+        // The rejected restart changed nothing: the stall is still detected.
+        assert_eq!(
+            dog.check(6999).unwrap(),
+            WatchdogVerdict::Late { misses: 1 }
+        );
+        dog.restart(7000).unwrap();
+        assert_eq!(dog.check(7500).unwrap(), WatchdogVerdict::Healthy);
     }
 
     #[test]
