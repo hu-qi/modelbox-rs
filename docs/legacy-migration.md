@@ -41,6 +41,13 @@ graphconf = '''digraph hello_legacy {
 
 **No automatic conversion** is performed for unknown legacy FlowUnits, GPU/CUDA/Ascend devices, nonzero `deviceid`, custom driver directories, model loading, external libraries, network/HTTP/video IO, subgraphs, loops/conditional edges, Graphviz implicit node declarations, general Graphviz features, unsupported node attributes or arbitrary options. An unsupported attribute produces a specific error instead of silently changing the graph's semantics.
 
+Graph-level default node statements (`node [shape=Mrecord]`) are accepted only
+for inert presentation keys (`shape`, `style`, `label`). A graph-level default
+that carries execution semantics — for example `node [device=cuda]`,
+`node [deviceid=1]` or `node [flowunit=...]` — aborts the import with
+`LegacyImportError` and is reported as an `unsupported_graph_defaults` blocker
+by preflight and by `normalize_legacy`; it is never silently dropped.
+
 Legacy ModelBox supports more graph forms and types than ModelBox-RS currently does. Even when a graph converts, this does not demonstrate binary or functional equivalence for the general legacy ModelBox engine: it proves only that a limited set of compatible text-only operators and topology can be validated and executed on Rust.
 
 The import endpoint remains bound to `127.0.0.1` and accepts at most **128 KiB** of legacy text. No arbitrary file paths, commands or plugin directories are accepted from the browser. The source is never executed; only the hardcoded `cargo validate` command is invoked on a temporary JSON graph.
@@ -150,3 +157,62 @@ report. The scanner does not modify any source files.
 Run this against the directory containing your actual ModelBox graph
 configurations, **not** an arbitrary monorepo root where unrelated Cargo/
 tooling TOML files may be misclassified as legacy graph candidates.
+
+## Upstream `car_detection` graph: explicit unsupported report
+
+The fixture [`examples/legacy_modelbox_car_detection.toml`](../examples/legacy_modelbox_car_detection.toml)
+reproduces the upstream five-stage video workflow (`video_input` →
+`videodemuxer`/`videodecoder` → `resize`/transpose/`normalize` →
+`car_detect` → `yolox_post` → `video_encoder`). It is a **read-only**
+migration fixture, not a runnable ModelBox-RS graph.
+
+```bash
+PYTHONPATH=scripts python3 scripts/legacy_import.py \
+  examples/legacy_modelbox_car_detection.toml --normalize --json
+```
+
+`normalize_legacy` produces a normalized intermediate representation and a
+`migration_status: "blocked"` report with 9 nodes, 9 edges and one
+`unmapped_flowunit` blocker per node (`video_input`, `video_demuxer`,
+`video_decoder`, `resize`, `packed_planar_transpose`, `normalize`,
+`car_detect`, `yolox_post`, `video_encoder`). No node, edge or configuration
+key is silently dropped; the partial native GraphSpec is empty because no
+video/detection FlowUnit has a reviewed Rust mapping. Video decode, model
+inference and video encode remain **not implemented**; the report is the
+deliverable, not a hidden conversion.
+
+## Lossless native workflow export and re-import
+
+For the reviewed CPU-text subset, the same module renders a native GraphSpec
+back to legacy TOML/DOT and re-imports it:
+
+```bash
+PYTHONPATH=scripts python3 scripts/legacy_import.py \
+  examples/legacy_modelbox_hello.toml --round-trip --json
+```
+
+The comparison covers `name`, explicit `queue_capacity`, node IDs/units,
+validated configuration (`text.prefix`) and edge endpoints. `lossless: true`
+means those fields survive the export → re-import loop unchanged; it does
+**not** claim semantic equivalence with a legacy ModelBox runtime. Studio
+exposes the same loop through `POST /api/round-trip` and the
+**导出并再导入** button.
+
+## Video frame pipeline demonstration (surrogate)
+
+[`examples/car_detection_video_pipeline.json`](../examples/car_detection_video_pipeline.json)
+is a real, runnable Rust graph:
+`buffer.input → buffer.identity → buffer.output`. Fed with
+[`examples/car_detection_video_frames.json`](../examples/car_detection_video_frames.json)
+(one bounded CPU Buffer holding 3 frames plus typed metadata), it proves frame
+bytes and metadata cross the Graph unchanged:
+
+```bash
+cargo run -q -p modelbox-cli -- validate examples/car_detection_video_pipeline.json
+cargo run -q -p modelbox-cli -- run-value \
+  examples/car_detection_video_pipeline.json examples/car_detection_video_frames.json
+```
+
+This is **not** vehicle detection: it validates the video-workflow transport
+and closed-loop plumbing only. Decoding, detection inference and encoding are
+explicitly out of scope and are reported as unsupported above.

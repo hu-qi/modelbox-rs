@@ -268,3 +268,25 @@ Both arms run the same compiled three-node empty-operator identity graph on the 
 Attribution controls in the same harness: an empty three-thread spawn/join is 0.054–0.078 ms P50 and two bounded channel creations are about 0.001 ms, so per-run worker spawn/join dominates the before arm. Full raw samples: [baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json](baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json).
 
 This is an empty-operator control, **not** model latency. It does not subtract from the 1.5037 ms Mac Graph/Direct model gap, cannot stand in for the missing Mac mini `bench-transport-yolov8` baseline (P0-01), and does not claim end-to-end detection improvement (P0-05). The opt-in entry leaves the default threaded pipeline unchanged; rollback is simply not calling it.
+
+### P0-01 Mac Release capture and archive gate
+
+No Mac Release model-free transport baseline is committed yet; the platform that produces it must be the maintainer's own Apple Silicon Mac mini. The reproducible capture path is:
+
+```bash
+bash scripts/fetch-yolov8n-demo.sh
+python3 scripts/capture-yolov8-transport-macos.py --environment "idle, AC power"
+```
+
+The wrapper refuses to run on non-Apple-Silicon hosts, executes the real `bench-transport-yolov8 ... 21 5` command, rejects reports that violate the P0-01 acceptance contract (`profile=release`, `input_tensor_bytes=4915200`, `measured_pairs=21`, `warmup_pairs=5`, `onnx_model_loaded=false`, exact output equality, both buffer-reuse flags, consistent percentile ordering), records the observed machine architecture, macOS version, CPU brand string, `rustc -Vv`, git commit and dirty state, and user-reported power/load state, then writes `benchmarks/baselines/<date>-macos-arm64-yolov8n-owned-transport-release.json`. It never overwrites an existing archive and never fabricates missing provenance: a probe that fails is recorded as `null` and blocks the archive.
+
+An archived baseline can be re-validated without a Mac:
+
+```bash
+python3 scripts/capture-yolov8-transport-macos.py --verify-only \
+  benchmarks/baselines/<date>-macos-arm64-yolov8n-owned-transport-release.json
+```
+
+The archive must carry a real, observed value for `machine` (`arm64`), `macos_version`, `cpu_brand`, `rustc -Vv` and `git_commit`, plus a boolean `git_dirty`; a probe that could not run is recorded as `null` and makes `--verify-only` fail instead of passing a half-filled archive. All capture failures (non-Apple-Silicon host, benchmark error/timeout, invalid report, missing provenance, existing output file) exit `1`, the same status `--verify-only` uses for an invalid archive.
+
+The validator's unit tests gate the capture/report contract in CI. The archive is evidence of one observed local run, not a statistical A/B estimate, and its mean must not be subtracted from the 1.5037 ms real-model Graph-vs-direct gap to claim pure scheduler overhead.

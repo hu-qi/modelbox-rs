@@ -4,6 +4,7 @@ This is a compatibility subset, NOT full ModelBox Graphviz or driver support.
 Unsupported constructs raise LegacyImportError rather than silently changing semantics.
 """
 import json
+import pathlib
 import re
 import tomllib
 
@@ -17,9 +18,15 @@ class LegacyImportError(ValueError):
 IDENT = r"[A-Za-z_][A-Za-z0-9_-]*"
 DOT_HEAD = re.compile(r"^\s*digraph\s+(" + IDENT + r")\s*\{(.*)\}\s*$", re.S | re.I)
 NODE = re.compile(r"^(" + IDENT + r")\s*\[(.*)\]\s*$", re.S)
+GRAPH_DEFAULT = re.compile(r"^node\s*\[(.*)\]\s*$", re.S | re.I)
 ENDPOINT = r"(" + IDENT + r")(?::(" + IDENT + r"))?"
 EDGE = re.compile(r"^" + ENDPOINT + r"\s*->\s*" + ENDPOINT + r"$")
 ATTRIBUTE = re.compile(r"^([A-Za-z_][\w-]*)\s*=\s*(.+)$", re.S)
+
+# A graph-level `node [...]` default may only carry inert presentation keys.
+# Any semantic default (device/deviceid/flowunit/config, ...) would change
+# execution semantics and must fail closed instead of being silently dropped.
+GRAPH_DEFAULT_DECORATIVE = frozenset({"shape", "style", "label"})
 
 # Explicit migration allowlist. New native FlowUnits must be reviewed before
 # being added; legacy CPU plugin ABI is not compatible with Rust FlowUnit.
@@ -99,9 +106,22 @@ def _parse_attrs(source):
     return attrs
 
 
+def _graph_default_attrs(statement):
+    match = GRAPH_DEFAULT.fullmatch(statement)
+    if not match:
+        raise LegacyImportError(f"unsupported DOT statement: {statement}")
+    return _parse_attrs(match.group(1))
+
+
+def _unsupported_graph_defaults(statement):
+    attrs = _graph_default_attrs(statement)
+    return sorted(set(attrs) - GRAPH_DEFAULT_DECORATIVE)
+
+
 def _read_graph_text(text, filename):
+    """Return the DOT text and an optional explicit queue_capacity."""
     if filename.lower().endswith(".dot"):
-        return text
+        return text, None
     if not filename.lower().endswith((".toml", ".conf")):
         raise LegacyImportError("expected a .dot, .toml or .conf ModelBox graph")
     try:
@@ -111,20 +131,23 @@ def _read_graph_text(text, filename):
     if not isinstance(document, dict) or set(document) - {"graph", "driver"}:
         raise LegacyImportError("only [graph] and an empty [driver] are supported")
     graph = document.get("graph")
-    if not isinstance(graph, dict) or set(graph) - {"format", "graphconf"}:
-        raise LegacyImportError("[graph] requires only format and graphconf")
+    if not isinstance(graph, dict) or set(graph) - {"format", "graphconf", "queue_capacity"}:
+        raise LegacyImportError("[graph] requires only format, graphconf and queue_capacity")
     if graph.get("format") != "graphviz" or not isinstance(graph.get("graphconf"), str):
         raise LegacyImportError("[graph] requires format=\"graphviz\" and string graphconf")
+    capacity = graph.get("queue_capacity", None)
+    if capacity is not None and (not isinstance(capacity, int) or isinstance(capacity, bool) or not 1 <= capacity <= 65536):
+        raise LegacyImportError("[graph] queue_capacity must be an integer in 1..=65536")
     driver = document.get("driver", {})
     if not isinstance(driver, dict) or set(driver) - {"dir"} or driver.get("dir", "") != "":
         raise LegacyImportError("nonempty or custom legacy driver configuration is unsupported")
-    return graph["graphconf"]
+    return graph["graphconf"], capacity
 
 
 def convert_legacy(text, filename):
     if not isinstance(text, str) or len(text.encode("utf-8")) > 128 * 1024:
         raise LegacyImportError("legacy graph must be a UTF-8 text document up to 128 KiB")
-    source = _read_graph_text(text, filename)
+    source, capacity = _read_graph_text(text, filename)
     match = DOT_HEAD.fullmatch(source)
     if not match:
         raise LegacyImportError("expected simple 'digraph NAME { ... }' (no subgraphs)")
@@ -134,6 +157,13 @@ def convert_legacy(text, filename):
     node_contracts = {}
     edges = []
     for statement in records:
+        if GRAPH_DEFAULT.fullmatch(statement):
+            unsupported = _unsupported_graph_defaults(statement)
+            if unsupported:
+                raise LegacyImportError(
+                    f"graph-level default node attributes carry semantics: {unsupported}"
+                )
+            continue
         if "->" in statement:
             match_edge = EDGE.fullmatch(statement)
             if not match_edge:
@@ -215,7 +245,7 @@ def convert_legacy(text, filename):
         })
     graph = {
         "name": name,
-        "queue_capacity": 16,
+        "queue_capacity": capacity if capacity is not None else 16,
         "nodes": list(nodes.values()),
         "edges": compiled_edges,
     }
@@ -273,9 +303,16 @@ def analyze_legacy(text, filename):
         if not isinstance(graph, dict):
             issue("invalid_graph_section", "expected [graph] table")
         else:
-            extra_keys = sorted(set(graph) - {"format", "graphconf"})
+            extra_keys = sorted(set(graph) - {"format", "graphconf", "queue_capacity"})
             if extra_keys:
                 issue("unsupported_graph_options", f"additional graph option names: {extra_keys}")
+            capacity = graph.get("queue_capacity")
+            if capacity is not None and (
+                not isinstance(capacity, int)
+                or isinstance(capacity, bool)
+                or not 1 <= capacity <= 65536
+            ):
+                issue("invalid_queue_capacity", "queue_capacity must be an integer in 1..=65536")
             if graph.get("format") != "graphviz":
                 issue("unsupported_graph_format", 'expected format="graphviz"')
             graph_text = graph.get("graphconf")
@@ -296,6 +333,18 @@ def analyze_legacy(text, filename):
                 issue("dot_syntax", "malformed DOT statement delimiters or quoting")
             seen = set()
             for statement in statements:
+                if GRAPH_DEFAULT.fullmatch(statement):
+                    try:
+                        unsupported = _unsupported_graph_defaults(statement)
+                    except LegacyImportError as error:
+                        issue("unsupported_graph_defaults", str(error))
+                        continue
+                    if unsupported:
+                        issue(
+                            "unsupported_graph_defaults",
+                            f"graph-level default node attributes carry semantics: {unsupported}",
+                        )
+                    continue
                 if "->" in statement:
                     match_edge = EDGE.fullmatch(statement)
                     if not match_edge:
@@ -367,3 +416,383 @@ def analyze_legacy(text, filename):
         "requires_runtime_validation": True,
         "inspection_only": True,
     }
+
+
+_RUST_TO_LEGACY = {entry["rust_name"]: entry for entry in MAPPINGS.values()}
+
+
+def normalize_legacy(text, filename):
+    """Parse a legacy graph into a normalized intermediate representation.
+
+    Never silently drops a declaration: every node and edge is represented and
+    unmapped FlowUnits become explicit per-node blockers. The returned native
+    GraphSpec is a *partial* graph for the mapped subset only and still needs
+    Rust validation.
+    """
+    if not isinstance(text, str) or len(text.encode("utf-8")) > 128 * 1024:
+        raise LegacyImportError("legacy graph must be a UTF-8 text document up to 128 KiB")
+    source, capacity = _read_graph_text(text, filename)
+    match = DOT_HEAD.fullmatch(source)
+    if not match:
+        raise LegacyImportError("expected simple 'digraph NAME { ... }' (no subgraphs)")
+    name, body = match.groups()
+
+    declarations = {}
+    raw_edges = []
+    graph_defaults = []
+    graph_default_blockers = []
+    for statement in _split(body, ";\n\r"):
+        if GRAPH_DEFAULT.fullmatch(statement):
+            unsupported = _unsupported_graph_defaults(statement)
+            if unsupported:
+                graph_default_blockers.append({
+                    "node_id": None,
+                    "code": "unsupported_graph_defaults",
+                    "detail": f"graph-level default node attributes carry semantics: {unsupported}",
+                })
+            else:
+                graph_defaults.append(statement)
+            continue
+        if "->" in statement:
+            match_edge = EDGE.fullmatch(statement)
+            if not match_edge:
+                raise LegacyImportError(f"unsupported DOT edge: {statement}")
+            raw_edges.append(match_edge.groups())
+            continue
+        match_node = NODE.fullmatch(statement)
+        if not match_node:
+            raise LegacyImportError(f"unsupported DOT statement: {statement}")
+        node_id, attr_text = match_node.groups()
+        if node_id in declarations:
+            raise LegacyImportError(f"duplicate node: {node_id}")
+        declarations[node_id] = _parse_attrs(attr_text)
+
+    if not declarations or not raw_edges:
+        raise LegacyImportError("legacy graph needs declared nodes and explicit edges")
+
+    normalized = {}
+    blockers = list(graph_default_blockers)
+    for node_id, attrs in declarations.items():
+        kind = attrs.get("type")
+        device = attrs.get("device", "cpu")
+        node = {
+            "id": node_id,
+            "legacy_type": kind,
+            "legacy_unit": None,
+            "device": device,
+            "status": "unsupported",
+            "unit": None,
+            "config": None,
+            "option_names": sorted(key for key in attrs if key not in ("type", "flowunit", "device", "deviceid")),
+        }
+        reasons = []
+        if kind == "input":
+            if attrs.keys() - {"type"}:
+                reasons.append(("unsupported_input_options", "input accepts only type"))
+            else:
+                node["status"], node["unit"] = "mapped", "core.input"
+        elif kind == "output":
+            if attrs.keys() - {"type"}:
+                reasons.append(("unsupported_output_options", "output accepts only type"))
+            else:
+                node["status"], node["unit"] = "mapped", "core.output"
+        elif kind == "flowunit":
+            legacy_unit = attrs.get("flowunit")
+            node["legacy_unit"] = legacy_unit
+            mapping = MAPPINGS.get(legacy_unit)
+            if mapping is None:
+                known = KNOWN_UNMAPPED.get(legacy_unit)
+                detail = (
+                    f"legacy FlowUnit {legacy_unit!r} is a known operator without a reviewed Rust implementation"
+                    if known
+                    else f"legacy FlowUnit {legacy_unit!r} has no reviewed Rust mapping"
+                )
+                reasons.append(("unmapped_flowunit", detail))
+            else:
+                if device != mapping["device"]:
+                    reasons.append(("non_cpu_device", f"device {device!r} is outside the CPU-text subset"))
+                if attrs.get("deviceid", "0") != "0":
+                    reasons.append(("nonzero_deviceid", "nonzero deviceid is unsupported"))
+                options = mapping["options"]
+                extra = sorted(set(attrs) - {"type", "flowunit", "device", "deviceid"} - set(options))
+                if extra:
+                    reasons.append(("unsupported_options", f"unsupported option names: {extra}"))
+                missing = sorted({key for key, spec in options.items() if spec["required"]} - set(attrs))
+                if missing:
+                    reasons.append(("missing_required_config", f"missing required option names: {missing}"))
+                if not reasons:
+                    node["status"], node["unit"] = "mapped", mapping["rust_name"]
+                    config = {spec["rust_key"]: attrs[key] for key, spec in options.items() if key in attrs}
+                    if config:
+                        node["config"] = config
+        else:
+            reasons.append(("node_type", f"unsupported or missing node type {kind!r}"))
+        node["blockers"] = [code for code, _ in reasons]
+        for code, detail in reasons:
+            blockers.append({"node_id": node_id, "code": code, "detail": detail})
+        normalized[node_id] = node
+
+    normalized_edges = []
+    subset_edges = []
+    for from_id, from_port, to_id, to_port in raw_edges:
+        if from_id not in normalized or to_id not in normalized:
+            raise LegacyImportError(f"edge references undeclared node: {from_id} -> {to_id}")
+        source_node, target_node = normalized[from_id], normalized[to_id]
+        declared_port = None
+        mapped = source_node["status"] == "mapped" and target_node["status"] == "mapped"
+        if mapped and (source_node["unit"] == "core.output" or target_node["unit"] == "core.input"):
+            mapped = False
+            blockers.append({
+                "node_id": None,
+                "code": "reversed_direction",
+                "detail": f"edge {from_id} -> {to_id} reaches an input from an output or vice versa",
+            })
+        if mapped:
+            source_map = {"out": "out"} if source_node["unit"] == "core.input" else MAPPINGS[source_node["legacy_unit"]]["outputs"]
+            target_map = {"in": "in"} if target_node["unit"] == "core.output" else MAPPINGS[target_node["legacy_unit"]]["inputs"]
+            if from_port is None:
+                if len(source_map) != 1:
+                    mapped = False
+                else:
+                    from_port = next(iter(source_map))
+            if to_port is None:
+                if len(target_map) != 1:
+                    mapped = False
+                else:
+                    to_port = next(iter(target_map))
+            if not (mapped and from_port in source_map and to_port in target_map):
+                mapped = False
+                blockers.append({
+                    "node_id": None,
+                    "code": "unsupported_edge_ports",
+                    "detail": f"edge {from_id}:{from_port} -> {to_id}:{to_port} does not match reviewed ports",
+                })
+            else:
+                declared_port = (
+                    f"{from_id}.{source_map[from_port]}",
+                    f"{to_id}.{target_map[to_port]}",
+                )
+        normalized_edges.append({
+            "from": from_id,
+            "to": to_id,
+            "from_port": from_port,
+            "to_port": to_port,
+            "status": "mapped" if mapped else "unsupported",
+            "resolved": declared_port,
+        })
+        if mapped:
+            subset_edges.append({"from": declared_port[0], "to": declared_port[1]})
+
+    graph = {
+        "name": name,
+        "queue_capacity": capacity if capacity is not None else 16,
+        "nodes": [
+            {"id": node["id"], "unit": node["unit"], **({"config": node["config"]} if node["config"] else {})}
+            for node in normalized.values()
+            if node["status"] == "mapped"
+        ],
+        "edges": subset_edges,
+    }
+    unsupported_nodes = sorted({entry["node_id"] for entry in blockers if entry["node_id"]})
+    mapped_nodes = [node["id"] for node in normalized.values() if node["status"] == "mapped"]
+    report = {
+        "source_format": "modelbox-graphviz",
+        "migration_status": "ready" if not blockers else "blocked",
+        "mapping_schema_version": 1,
+        "node_count": len(normalized),
+        "edge_count": len(normalized_edges),
+        "mapped_nodes": mapped_nodes,
+        "unsupported_nodes": unsupported_nodes,
+        "blockers": blockers[:200],
+        "unmapped_flowunits": sorted({
+            node["legacy_unit"] for node in normalized.values()
+            if node["status"] != "mapped" and node["legacy_unit"]
+        }),
+        "device_types": sorted({node["device"] for node in normalized.values()}),
+        "graph_defaults_ignored": graph_defaults,
+        "normalized_nodes": list(normalized.values()),
+        "normalized_edges": normalized_edges,
+        "candidate_convertible": not blockers,
+        "requires_runtime_validation": True,
+        "notes": [
+            "Normalized representation only; no legacy plugin or device driver runs.",
+            "The partial native graph contains only reviewed CPU-text mappings.",
+            "Native Rust validate remains the authoritative topology/port/type gate.",
+            "Video decode, model inference and video encode are NOT implemented.",
+        ],
+    }
+    return graph, report
+
+
+def export_legacy(graph):
+    """Export a native GraphSpec as legacy TOML + DOT for the reviewed subset."""
+    if not isinstance(graph, dict):
+        raise LegacyImportError("graph must be a JSON object")
+    name = graph.get("name")
+    nodes = graph.get("nodes")
+    edges = graph.get("edges")
+    if not isinstance(name, str) or not re.fullmatch(IDENT, name):
+        raise LegacyImportError("graph name must be a simple identifier")
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        raise LegacyImportError("graph requires nodes and edges arrays")
+    capacity = graph.get("queue_capacity", 16)
+    if not isinstance(capacity, int) or isinstance(capacity, bool) or not 1 <= capacity <= 65536:
+        raise LegacyImportError("queue_capacity must be an integer in 1..=65536")
+
+    declared = {}
+    node_lines = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise LegacyImportError("node must be an object")
+        node_id, unit = node.get("id"), node.get("unit")
+        if not isinstance(node_id, str) or not re.fullmatch(IDENT, node_id):
+            raise LegacyImportError("node id must be a simple identifier")
+        if node_id in declared:
+            raise LegacyImportError(f"duplicate node: {node_id}")
+        config = node.get("config")
+        if unit == "core.input":
+            if config not in (None, {}):
+                raise LegacyImportError("core.input does not accept config")
+            node_lines.append(f"  {node_id}[type=input]")
+            declared[node_id] = ("core.input", None)
+            continue
+        if unit == "core.output":
+            if config not in (None, {}):
+                raise LegacyImportError("core.output does not accept config")
+            node_lines.append(f"  {node_id}[type=output]")
+            declared[node_id] = ("core.output", None)
+            continue
+        mapping = _RUST_TO_LEGACY.get(unit)
+        if mapping is None:
+            raise LegacyImportError(f"flowunit {unit!r} has no reviewed legacy mapping")
+        attrs = ["type=flowunit", f"flowunit={mapping['legacy_name']}", "device=cpu", "deviceid=0"]
+        if config not in (None, {}):
+            if not isinstance(config, dict):
+                raise LegacyImportError(f"config at {node_id} must be an object or null")
+            for rust_key, value in config.items():
+                option = next(
+                    (key for key, spec in mapping["options"].items() if spec["rust_key"] == rust_key),
+                    None,
+                )
+                if option is None:
+                    raise LegacyImportError(f"config {rust_key!r} at {node_id} has no reviewed legacy option")
+                if not isinstance(value, str):
+                    raise LegacyImportError(f"config {rust_key!r} at {node_id} must be a string")
+                attrs.append(f"{option}={json.dumps(value)}")
+        elif mapping["options"]:
+            raise LegacyImportError(f"flowunit {unit!r} requires reviewed configuration at {node_id}")
+        node_lines.append(f"  {node_id}[{', '.join(attrs)}]")
+        declared[node_id] = (mapping["rust_name"], mapping)
+
+    edge_lines = []
+    for edge in edges:
+        if not isinstance(edge, dict):
+            raise LegacyImportError("edge must be an object")
+        try:
+            from_id, from_port = edge["from"].rsplit(".", 1)
+            to_id, to_port = edge["to"].rsplit(".", 1)
+        except (KeyError, AttributeError, ValueError) as error:
+            raise LegacyImportError("edge endpoints must be node.port strings") from error
+        if from_id not in declared or to_id not in declared:
+            raise LegacyImportError(f"edge references undeclared node: {from_id} -> {to_id}")
+        source_unit, source_mapping = declared[from_id]
+        target_unit, target_mapping = declared[to_id]
+        source_ports = {"out"} if source_unit == "core.input" else set(source_mapping["outputs"].values())
+        target_ports = {"in"} if target_unit == "core.output" else set(target_mapping["inputs"].values())
+        if from_port not in source_ports or to_port not in target_ports:
+            raise LegacyImportError(f"edge ports {from_id}:{from_port} -> {to_id}:{to_port} are not reviewed")
+        edge_lines.append(f"  {from_id}:{from_port} -> {to_id}:{to_port}")
+
+    if not node_lines or not edge_lines:
+        raise LegacyImportError("legacy export needs declared nodes and explicit edges")
+    dot = "\n".join([f"digraph {name} {{", "  node [shape=Mrecord]"] + node_lines + [""] + edge_lines) + "\n}"
+    if "'''" in dot:
+        raise LegacyImportError("graph text cannot be represented inside a TOML multi-line string")
+    return (
+        "[driver]\ndir = \"\"\n\n[graph]\nformat = \"graphviz\"\n"
+        f"queue_capacity = {capacity}\n"
+        "graphconf = '''" + dot + "'''\n"
+    )
+
+
+def _graph_differences(expected, actual):
+    differences = []
+    for field in ("name", "queue_capacity"):
+        if expected.get(field) != actual.get(field):
+            differences.append({"field": field, "expected": expected.get(field), "actual": actual.get(field)})
+    for field in ("nodes", "edges"):
+        if expected.get(field) != actual.get(field):
+            differences.append({
+                "field": field,
+                "expected_count": len(expected.get(field) or []),
+                "actual_count": len(actual.get(field) or []),
+            })
+    return differences
+
+
+def round_trip_graph(graph):
+    """Export a native GraphSpec to legacy TOML, re-import, and compare losslessly."""
+    exported = export_legacy(graph)
+    reimported, report = convert_legacy(exported, "roundtrip.toml")
+    differences = _graph_differences(graph, reimported)
+    return reimported, {
+        **report,
+        "round_trip_scope": "native-graphspec-to-legacy-and-back",
+        "lossless": not differences,
+        "differences": differences,
+        "exported_legacy_bytes": len(exported.encode("utf-8")),
+        "notes": report["notes"] + [
+            "Lossless compares name, queue_capacity, node units/configs and edge endpoints.",
+            "It does not claim legacy ModelBox semantic equivalence.",
+        ],
+    }
+
+
+def round_trip(text, filename):
+    graph, _ = convert_legacy(text, filename)
+    return round_trip_graph(graph)
+
+
+def _main(argv):
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(
+        description="Read-only legacy ModelBox graph migration: normalize or round-trip."
+    )
+    parser.add_argument("path", help="legacy .toml/.conf/.dot file")
+    parser.add_argument("--normalize", action="store_true", help="emit normalized intermediate representation")
+    parser.add_argument("--round-trip", action="store_true", help="export the mapped subset and re-import it")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    args = parser.parse_args(argv)
+    path = pathlib.Path(args.path)
+    text = path.read_text(encoding="utf-8")
+    try:
+        if args.round_trip:
+            _, report = round_trip(text, path.name)
+            status = 0 if report["lossless"] else 2
+        else:
+            _, report = normalize_legacy(text, path.name)
+            status = 0 if report["candidate_convertible"] else 2
+    except LegacyImportError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(f"migration_status={report.get('migration_status') or ('lossless' if report['lossless'] else 'lossy')}")
+        print(f"nodes={report['node_count']} edges={report['edge_count']}")
+        if "lossless" in report:
+            print(f"lossless={report['lossless']}")
+            for difference in report["differences"]:
+                print(f"  difference: {difference}")
+        else:
+            for blocker in report["blockers"]:
+                print(f"  blocker: {blocker['code']} at {blocker['node_id']}: {blocker['detail']}")
+    return status
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(_main(sys.argv[1:]))
