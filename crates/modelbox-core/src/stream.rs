@@ -223,7 +223,7 @@ impl StreamSession {
                 .iter_mut()
                 .map(|receiver| receiver.take().expect("validated input is connected"))
                 .collect();
-            let worker = Worker {
+            let mut worker = Worker {
                 node_id: node.id.clone(),
                 unit: Arc::clone(&node.unit),
                 config: node.config.clone(),
@@ -237,6 +237,7 @@ impl StreamSession {
                 },
                 captures: Arc::clone(&captures),
                 egress: Some(Arc::clone(&egress)),
+                errors: Arc::clone(&errors),
                 cancelled: Arc::clone(&cancelled),
                 profile: None,
                 trace: None,

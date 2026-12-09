@@ -303,10 +303,11 @@ fn send_frame(
     port_name: &str,
     sender: &EdgeSender,
     mut pending: Frame,
-    cancelled: &AtomicBool,
-    transport: Option<&TransportStore>,
-    edge_store: Option<&EdgeStore>,
+    context: &DispatchContext<'_>,
 ) -> Result<()> {
+    let cancelled = context.cancelled;
+    let transport = context.transport;
+    let edge_store = context.edge_store;
     let started = (transport.is_some() || edge_store.is_some()).then(Instant::now);
     if let (Some(_), Some(started)) = (edge_store, started) {
         pending.attempt = Some(EdgeAttempt {
@@ -329,7 +330,17 @@ fn send_frame(
                 timeouts += 1;
             }
             Err(SendTimeoutError::Disconnected(_)) => {
-                if cancelled.load(Ordering::Acquire) {
+                // A downstream that closed while a node failure is already
+                // recorded is cancellation, not an independent error. The
+                // cancelled flag alone can be read stale relative to the
+                // channel's disconnect, so consult the shared error slot too.
+                if cancelled.load(Ordering::Acquire)
+                    || context
+                        .errors
+                        .lock()
+                        .expect("error mutex poisoned")
+                        .is_some()
+                {
                     break Ok(());
                 }
                 break Err(FlowError::Execution(format!(
@@ -385,6 +396,7 @@ struct DispatchContext<'a> {
     captures: &'a Captures,
     egress: Option<&'a EgressStore>,
     cancelled: &'a AtomicBool,
+    errors: &'a FirstError,
     transport: Option<&'a TransportStore>,
     edge_store: Option<&'a EdgeStore>,
 }
@@ -428,9 +440,7 @@ fn dispatch(
                         value: value.clone(),
                         attempt: None,
                     },
-                    context.cancelled,
-                    context.transport,
-                    context.edge_store,
+                    context,
                 )?;
             }
             send_frame(
@@ -442,9 +452,7 @@ fn dispatch(
                     value,
                     attempt: None,
                 },
-                context.cancelled,
-                context.transport,
-                context.edge_store,
+                context,
             )?;
         } else {
             let key = format!("{node_id}.{}", port.name);
@@ -487,6 +495,7 @@ pub(crate) struct Worker {
     pub(crate) source_stream: Option<Receiver<Frame>>,
     pub(crate) captures: Captures,
     pub(crate) egress: Option<EgressStore>,
+    pub(crate) errors: FirstError,
     pub(crate) cancelled: Arc<AtomicBool>,
     pub(crate) profile: Option<ProfileStore>,
     pub(crate) trace: Option<TraceStore>,
@@ -495,15 +504,18 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
-    pub(crate) fn execute(self) -> Result<()> {
+    /// Borrows the worker so its edge endpoints outlive error recording: the
+    /// caller stores the failure before this value (and its receivers) drop.
+    pub(crate) fn execute(&mut self) -> Result<()> {
         let context = DispatchContext {
             captures: &self.captures,
             egress: self.egress.as_ref(),
             cancelled: self.cancelled.as_ref(),
+            errors: &self.errors,
             transport: self.transport.as_ref(),
             edge_store: self.edge_store.as_ref(),
         };
-        if let Some(receiver) = self.source_stream {
+        if let Some(receiver) = self.source_stream.take() {
             loop {
                 if self.cancelled.load(Ordering::Acquire) {
                     break;
@@ -524,7 +536,7 @@ impl Worker {
             }
             return Ok(());
         }
-        if let Some(values) = self.source_values {
+        if let Some(values) = self.source_values.take() {
             for (sequence, value) in values.into_iter().enumerate() {
                 if self.cancelled.load(Ordering::Acquire) {
                     break;
@@ -572,6 +584,9 @@ impl Worker {
                         )));
                     }
                     None if self.cancelled.load(Ordering::Acquire) => return Ok(()),
+                    None if self.errors.lock().expect("error mutex poisoned").is_some() => {
+                        return Ok(())
+                    }
                     None => {
                         return Err(FlowError::Execution(format!(
                             "node {} lost a required input stream",
@@ -664,6 +679,14 @@ impl Runtime {
 
     pub fn run(&self, spec: &GraphSpec, value: Value) -> Result<RunResult> {
         self.run_many(spec, vec![value])
+    }
+
+    /// Convenience opt-in for one-frame request/response calls: compile, then
+    /// execute on the calling thread. Equivalent to `run` except for the
+    /// per-run worker threads and bounded channels, which are not created.
+    pub fn run_single(&self, spec: &GraphSpec, value: Value) -> Result<RunResult> {
+        let plan = self.compile(spec)?;
+        self.run_single_frame(&plan, value)
     }
 
     /// A bounded worker/channel pipeline for finite source batches.
@@ -797,6 +820,120 @@ impl Runtime {
         self.run_plan_inner(plan, values, None, None, None, None)
     }
 
+    /// Opt-in single-frame execution on the calling thread.
+    ///
+    /// Uses the same compiled plan, ports, type checks, ownership rules,
+    /// terminal captures and node-scoped error wrapping as `run_plan`, but does
+    /// not spawn one worker thread per node or allocate bounded edge channels.
+    /// Intended for request/response style one-frame calls where the per-run
+    /// thread spawn dominates the empty-operator transport cost.
+    ///
+    /// Default `run`/`run_plan` behaviour is unchanged; this is the rollback
+    /// switch. Multi-frame batches must keep using the threaded pipeline.
+    pub fn run_single_frame(&self, plan: &ExecutionPlan, value: Value) -> Result<RunResult> {
+        let source = &plan.nodes[plan.source];
+        let expected = source.unit.outputs()[0].data_type;
+        if value.data_type() != expected {
+            return Err(FlowError::Execution(format!(
+                "source frame 0 is {:?}, expected {expected:?}",
+                value.data_type()
+            )));
+        }
+        let order = plan.topological_order()?;
+
+        // Exactly one frame per edge for a single input frame.
+        let mut inbound: Vec<Vec<Option<usize>>> = plan
+            .nodes
+            .iter()
+            .map(|node| vec![None; node.unit.inputs().len()])
+            .collect();
+        let mut outbound: Vec<Vec<Vec<usize>>> = plan
+            .nodes
+            .iter()
+            .map(|node| vec![Vec::new(); node.unit.outputs().len()])
+            .collect();
+        for (index, edge) in plan.edges.iter().enumerate() {
+            inbound[edge.to_node][edge.to_port] = Some(index);
+            outbound[edge.from_node][edge.from_port].push(index);
+        }
+        let mut frames: Vec<Option<Value>> = (0..plan.edges.len()).map(|_| None).collect();
+        let mut captures: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for name in plan.terminal_names() {
+            captures.insert(name, Vec::new());
+        }
+
+        let wrap = |node_id: &str, error: FlowError| FlowError::NodeExecution {
+            node_id: node_id.to_owned(),
+            message: error.to_string(),
+        };
+        let mut source_value = Some(value);
+        for &node_index in &order {
+            let node = &plan.nodes[node_index];
+            // The source is driven directly, exactly like the threaded worker.
+            let processed = if node_index == plan.source {
+                vec![source_value.take().expect("single source frame")]
+            } else {
+                let mut inputs = Vec::with_capacity(node.unit.inputs().len());
+                for slot in &inbound[node_index] {
+                    let edge = slot.expect("validated input is connected");
+                    inputs.push(
+                        frames[edge]
+                            .take()
+                            .expect("single frame must reach every input once"),
+                    );
+                }
+                node.unit
+                    .process_owned(inputs, &node.config)
+                    .map_err(|error| wrap(&node.id, error))?
+            };
+            if processed.len() != node.unit.outputs().len() {
+                return Err(wrap(
+                    &node.id,
+                    FlowError::Execution(format!(
+                        "node {} returned {} outputs, expected {}",
+                        node.id,
+                        processed.len(),
+                        node.unit.outputs().len()
+                    )),
+                ));
+            }
+            for (port_index, value) in processed.into_iter().enumerate() {
+                let port = &node.unit.outputs()[port_index];
+                if value.data_type() != port.data_type {
+                    return Err(wrap(
+                        &node.id,
+                        FlowError::Execution(format!(
+                            "node {}.{} emitted {:?}, expected {:?}",
+                            node.id,
+                            port.name,
+                            value.data_type(),
+                            port.data_type
+                        )),
+                    ));
+                }
+                let edges = &outbound[node_index][port_index];
+                if let Some((last, fanout)) = edges.split_last() {
+                    // Fan-out clones only for the extra readers, as in dispatch.
+                    for &edge in fanout {
+                        frames[edge] = Some(value.clone());
+                    }
+                    frames[*last] = Some(value);
+                } else {
+                    let key = format!("{}.{}", node.id, port.name);
+                    captures
+                        .get_mut(&key)
+                        .expect("terminal capture is initialized")
+                        .push(value);
+                }
+            }
+        }
+
+        Ok(RunResult {
+            outputs: captures,
+            input_count: 1,
+        })
+    }
+
     /// Open a long-lived streaming session over an already compiled plan.
     ///
     /// Workers start immediately; the returned session owns a bounded ingress
@@ -870,6 +1007,7 @@ impl Runtime {
                     captures: Arc::clone(&captures),
                     egress: None,
                     cancelled: Arc::clone(&cancelled),
+                    errors: Arc::clone(&errors),
                     profile: profile.clone(),
                     trace: trace.clone(),
                     transport: transport.clone(),
@@ -879,6 +1017,10 @@ impl Runtime {
                 let worker_errors = Arc::clone(&errors);
                 let worker_cancelled = Arc::clone(&cancelled);
                 handles.push(scope.spawn(move || {
+                    // Keep the worker (and its edge endpoints) alive until the
+                    // failure is recorded, so upstream never mistakes a
+                    // shutdown caused by this node for an independent error.
+                    let mut worker = worker;
                     if let Err(error) = worker.execute() {
                         remember_error(
                             &worker_errors,
