@@ -1,0 +1,270 @@
+{
+  "checks": [
+    {
+      "axis": "provenance.model_sha256",
+      "detail": "reference model hash must equal the model actually compared",
+      "limit": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+      "observed": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+      "passed": true
+    },
+    {
+      "axis": "provenance.image_sha256",
+      "detail": "",
+      "limit": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63",
+      "observed": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63",
+      "passed": true
+    },
+    {
+      "axis": "provenance.image_git_blob",
+      "detail": "",
+      "limit": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+      "observed": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+      "passed": true
+    },
+    {
+      "axis": "postprocess.confidence_threshold",
+      "detail": "",
+      "limit": 0.25,
+      "observed": 0.25,
+      "passed": true
+    },
+    {
+      "axis": "postprocess.iou_threshold",
+      "detail": "",
+      "limit": 0.45,
+      "observed": 0.45,
+      "passed": true
+    },
+    {
+      "axis": "letterbox.sample_padding_left",
+      "detail": "",
+      "limit": 80,
+      "observed": 80,
+      "passed": true
+    },
+    {
+      "axis": "letterbox.sample_padding_top",
+      "detail": "",
+      "limit": 0,
+      "observed": 0,
+      "passed": true
+    },
+    {
+      "axis": "letterbox.sample_width",
+      "detail": "",
+      "limit": 480,
+      "observed": 480,
+      "passed": true
+    },
+    {
+      "axis": "letterbox.sample_height",
+      "detail": "",
+      "limit": 640,
+      "observed": 640,
+      "passed": true
+    },
+    {
+      "axis": "letterbox.gain",
+      "detail": "",
+      "limit": 1e-06,
+      "observed": 4.4151589051466544e-09,
+      "passed": true
+    },
+    {
+      "axis": "source_image_width",
+      "detail": "",
+      "limit": 810,
+      "observed": 810,
+      "passed": true
+    },
+    {
+      "axis": "source_image_height",
+      "detail": "",
+      "limit": 1080,
+      "observed": 1080,
+      "passed": true
+    },
+    {
+      "axis": "raw_output.present",
+      "detail": "target record has no raw tensor metadata; statistics axis skipped",
+      "limit": "optional",
+      "observed": "not recorded",
+      "passed": true
+    },
+    {
+      "axis": "detection_count",
+      "detail": "",
+      "limit": 5,
+      "observed": 5,
+      "passed": true
+    },
+    {
+      "axis": "detections.unmatched_reference",
+      "detail": "missing classes: []",
+      "limit": 0,
+      "observed": 0,
+      "passed": true
+    },
+    {
+      "axis": "detections.unmatched_other",
+      "detail": "extra classes: []",
+      "limit": 0,
+      "observed": 0,
+      "passed": true
+    },
+    {
+      "axis": "detections.max_box_delta_px",
+      "detail": "",
+      "limit": 12.0,
+      "observed": 10.38615608215332,
+      "passed": true
+    },
+    {
+      "axis": "detections.max_confidence_delta",
+      "detail": "",
+      "limit": 0.02,
+      "observed": 0.00882422924041748,
+      "passed": true
+    },
+    {
+      "axis": "tensor_binaries.present",
+      "detail": "raw tensor binaries not compared; statistics still checked",
+      "limit": "optional",
+      "observed": "not supplied",
+      "passed": true
+    }
+  ],
+  "detections": [
+    {
+      "box_delta_px": 3.856212615966797,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence_delta": 0.005316495895385742,
+      "other_candidate_index": 8256,
+      "other_confidence": 0.895917534828186,
+      "other_xyxy": [
+        670.997314453125,
+        384.69635009765625,
+        810,
+        879.90380859375
+      ],
+      "reference_candidate_index": 8256,
+      "reference_confidence": 0.8906010389328003,
+      "reference_xyxy": [
+        670.456449508667,
+        380.84013748168945,
+        809.9301166534424,
+        879.6718940734863
+      ],
+      "same_candidate_index": true
+    },
+    {
+      "box_delta_px": 0.2622222900390625,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence_delta": 0.00042897462844848633,
+      "other_candidate_index": 8227,
+      "other_confidence": 0.8827041387557983,
+      "other_xyxy": [
+        221.52659606933594,
+        407.1952819824219,
+        343.73883056640625,
+        856.2277221679688
+      ],
+      "reference_candidate_index": 8227,
+      "reference_confidence": 0.8831331133842468,
+      "reference_xyxy": [
+        221.6967544555664,
+        407.45750427246094,
+        343.7861022949219,
+        856.2237396240234
+      ],
+      "same_candidate_index": true
+    },
+    {
+      "box_delta_px": 0.464123010635376,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence_delta": 0.0038353800773620605,
+      "other_candidate_index": 8245,
+      "other_confidence": 0.8739768862724304,
+      "other_xyxy": [
+        50.22609329223633,
+        397.728515625,
+        244.42063903808594,
+        905.348876953125
+      ],
+      "reference_candidate_index": 8245,
+      "reference_confidence": 0.8778122663497925,
+      "reference_xyxy": [
+        50.690216302871704,
+        397.3124198913574,
+        244.40156149864197,
+        905.4059600830078
+      ],
+      "same_candidate_index": true
+    },
+    {
+      "box_delta_px": 10.38615608215332,
+      "class_id": 5,
+      "class_name": "bus",
+      "confidence_delta": 0.0060312747955322266,
+      "other_candidate_index": 8189,
+      "other_confidence": 0.8366718888282776,
+      "other_xyxy": [
+        31.250885009765625,
+        231.17832946777344,
+        800.7401733398438,
+        777.5858764648438
+      ],
+      "reference_candidate_index": 8169,
+      "reference_confidence": 0.8427031636238098,
+      "reference_xyxy": [
+        34.63739490509033,
+        229.5406322479248,
+        797.4113416671753,
+        767.1997203826904
+      ],
+      "same_candidate_index": false
+    },
+    {
+      "box_delta_px": 1.714895248413086,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence_delta": 0.00882422924041748,
+      "other_candidate_index": 7445,
+      "other_confidence": 0.4251939058303833,
+      "other_xyxy": [
+        0.4739398956298828,
+        549.1375732421875,
+        59.350425720214844,
+        868.0906982421875
+      ],
+      "reference_candidate_index": 7445,
+      "reference_confidence": 0.4340181350708008,
+      "reference_xyxy": [
+        0.4500446319580078,
+        549.861946105957,
+        57.63553047180176,
+        868.3685073852539
+      ],
+      "same_candidate_index": true
+    }
+  ],
+  "failed_axis_count": 0,
+  "other_kind": "observed first-party numeric regression fixture; NOT independent object-detection ground truth or external inference oracle",
+  "passed": true,
+  "reference_kind": "independent-python-onnxruntime-reference",
+  "schema_version": 1,
+  "tensor_binaries": {},
+  "tolerances": {
+    "input_pixel_max_abs": 0.02,
+    "letterbox_gain_abs": 1e-06,
+    "post_box_max_abs_px": 12.0,
+    "post_score_max_abs": 0.02,
+    "raw_box_max_abs_px": 2.0,
+    "raw_score_max_abs": 0.02,
+    "require_exact_classes": true,
+    "require_exact_counts": true
+  }
+}

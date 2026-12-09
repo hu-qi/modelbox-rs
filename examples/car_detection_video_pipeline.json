@@ -1,0 +1,13 @@
+{
+  "name": "car_detection_video_pipeline",
+  "queue_capacity": 2,
+  "nodes": [
+    { "id": "frames", "unit": "buffer.input" },
+    { "id": "passthrough", "unit": "buffer.identity" },
+    { "id": "sink", "unit": "buffer.output" }
+  ],
+  "edges": [
+    { "from": "frames.out", "to": "passthrough.in" },
+    { "from": "passthrough.out", "to": "sink.in" }
+  ]
+}

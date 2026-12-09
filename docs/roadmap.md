@@ -40,7 +40,7 @@
 - [x] Real Mac mini Release stage baseline: 28.9208 ms mean file→YOLOv8n detections (30 timed frames, 5 warmups), with stage shares and strict timing reconciliation archived.
 - [x] Mac mini Release paired direct ONNX FlowUnit vs Graph: 21 shared-session pairs, 18.7114 vs 20.2150 ms mean, +1.5037 ms (8.04%) Graph gap; identical 705,600-value model output.
 - [x] Separate same-sized owned-identity Graph transport benchmark to quantify model-free worker/channel/capture control (not subtraction-ready scheduler attribution).
-- [ ] Measure the identity transport control in Mac Release; then decide whether persistent worker reuse or a specialized single-image path is warranted.
+- [ ] Measure the identity transport control in Mac Release via `scripts/capture-yolov8-transport-macos.py` (contract-gated capture + provenance archive); then decide whether persistent worker reuse or a specialized single-image path is warranted.
 - [ ] Independent operator-level inference oracle and labeled detection dataset mAP baseline.
 
 
@@ -58,7 +58,10 @@ Exit gate: run image classification and object detection reference fixtures; com
 - [ ] Invoke existing runtime validation and execution (CLI bridge first); display actual outputs/errors, never simulated execution.
 - [ ] Document Studio canvas-only metadata separately from executable GraphSpec so layout does not break CLI consumers.
 - [ ] Validate existing examples/hello.json end-to-end, including a negative incompatible-port fixture.
-- [ ] Investigate original ModelBox WebUI, DOT-in-TOML graph import, and migration coverage; unsupported constructs produce explicit reports.
+- [x] Investigate original ModelBox WebUI, DOT-in-TOML graph import, and migration coverage; unsupported constructs produce explicit reports.
+- [x] Import the upstream `car_detection` video graph into a normalized intermediate representation with a per-node unsupported report (`examples/legacy_modelbox_car_detection.toml`).
+- [x] Lossless native workflow export → re-import for the reviewed CPU-text subset (`round_trip`, `POST /api/round-trip`, Studio **导出并再导入**).
+- [x] Runnable surrogate video frame pipeline (`buffer.input → buffer.identity → buffer.output`) preserving 3-frame CPU Buffer bytes/metadata through real Rust Runtime.
 
 MVP exit gate: edit → validate → save → reload → execute the original hello graph through Rust Runtime, with preserved node config and exact typed connections.
 

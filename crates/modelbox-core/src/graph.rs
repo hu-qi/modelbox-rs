@@ -246,6 +246,37 @@ impl ExecutionPlan {
         self.nodes.len()
     }
 
+    /// Node indexes in a deterministic topological order (Kahn's algorithm,
+    /// ties broken by declaration order). `compile` already rejects cycles;
+    /// this re-check keeps the invariant local to callers that rely on order.
+    pub(crate) fn topological_order(&self) -> Result<Vec<usize>> {
+        let mut indegree = vec![0_usize; self.nodes.len()];
+        let mut adjacency = vec![Vec::new(); self.nodes.len()];
+        for edge in &self.edges {
+            adjacency[edge.from_node].push(edge.to_node);
+            indegree[edge.to_node] += 1;
+        }
+        let mut queue: VecDeque<usize> = indegree
+            .iter()
+            .enumerate()
+            .filter_map(|(index, degree)| (*degree == 0).then_some(index))
+            .collect();
+        let mut order = Vec::with_capacity(self.nodes.len());
+        while let Some(current) = queue.pop_front() {
+            order.push(current);
+            for &next in &adjacency[current] {
+                indegree[next] -= 1;
+                if indegree[next] == 0 {
+                    queue.push_back(next);
+                }
+            }
+        }
+        if order.len() != self.nodes.len() {
+            return Err(FlowError::InvalidGraph("graph contains a cycle".to_owned()));
+        }
+        Ok(order)
+    }
+
     pub fn edge_count(&self) -> usize {
         self.edges.len()
     }

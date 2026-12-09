@@ -15,6 +15,8 @@ mod bench_yolo_compare;
 #[cfg(feature = "onnx")]
 mod bench_yolo_transport;
 mod edge_sim;
+#[cfg(feature = "mem-profile")]
+mod memory_profile;
 #[cfg(feature = "onnx")]
 mod mnist_eval;
 #[cfg(feature = "onnx")]
@@ -24,6 +26,8 @@ mod mnist_png;
 #[cfg(feature = "onnx")]
 mod yolo_infer;
 mod yolo_post;
+#[cfg(feature = "onnx")]
+mod yolo_trace;
 
 const DEMO: &str = include_str!("../../../examples/hello.json");
 #[cfg(feature = "onnx")]
@@ -35,19 +39,21 @@ fn usage() -> &'static str {
   modelbox catalog --json
   modelbox validate <graph.json>
   modelbox edge-sim
+  modelbox compatibility --json
   modelbox run <graph.json> <TEXT>
   modelbox run-value <graph.json> <typed-value.json>
   modelbox run-profile <graph.json> <TEXT>
   modelbox run-trace <graph.json> <TEXT>
   modelbox run-transport <graph.json> <TEXT>
   modelbox run-edges <graph.json> <TEXT>
+  modelbox run-memory <graph.json> <TEXT ...>   (requires --features mem-profile)
   modelbox run-batch <graph.json> <TEXT ...>
   modelbox infer <model.onnx> <tensor.json>   (requires --features onnx)
   modelbox infer-mnist-png <model.onnx> <28x28-grayscale.png>   (requires --features onnx)
   modelbox eval-mnist-csv <model.onnx> <labeled-test.csv> [min_correct]   (requires --features onnx)
   modelbox eval-mnist-idx <model.onnx> <images.idx3-ubyte> <labels.idx1-ubyte> [min_correct]   (requires --features onnx)
   modelbox postprocess-yolo <tensor.json|infer-output.json> <model_width> <model_height> [confidence] [iou] [max_detections]
-  modelbox detect-yolov8 <yolov8n.onnx> <image.jpg|png> [confidence] [iou]   (requires --features onnx)
+  modelbox detect-yolov8 <yolov8n.onnx> <image.jpg|png> [confidence] [iou] [--trace-dir DIR]   (requires --features onnx)
   modelbox bench <model.onnx> <tensor.json> [iterations] [warmup]   (requires --features onnx)
   modelbox bench-batch <model.onnx> <tensor.json> [items] [warmup]   (requires --features onnx)
   modelbox bench-overhead <tensor.json> [items] [warmup]   (requires --features onnx)
@@ -154,6 +160,13 @@ fn execute() -> Result<(), FlowError> {
             let catalog = modelbox_core::FlowRegistry::default().descriptors();
             println!("{}", serde_json::to_string_pretty(&catalog)?);
         }
+        "compatibility" => {
+            if args.next().as_deref() != Some("--json") || args.next().is_some() {
+                return Err(FlowError::Execution(usage().to_owned()));
+            }
+            let manifest = modelbox_core::compatibility_manifest();
+            println!("{}", serde_json::to_string_pretty(&manifest)?);
+        }
         "validate" => {
             let path = args
                 .next()
@@ -225,6 +238,8 @@ fn execute() -> Result<(), FlowError> {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             }
         }
+        #[cfg(feature = "mem-profile")]
+        "run-memory" => memory_profile::run(args.collect())?,
         _ => return Err(FlowError::Execution(usage().to_owned())),
     }
     Ok(())

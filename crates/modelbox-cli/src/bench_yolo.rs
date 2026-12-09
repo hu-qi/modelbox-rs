@@ -36,6 +36,16 @@ fn count(
     Ok(value)
 }
 
+fn cold_start_json(disk_ns: u128, session_ns: u128, compile_ns: u128) -> JsonValue {
+    let to_ms = |nanos: u128| nanos as f64 / 1_000_000.0;
+    json!({
+        "model_disk_read_ms": to_ms(disk_ns),
+        "onnx_session_create_ms": to_ms(session_ns),
+        "graph_compile_ms": to_ms(compile_ns),
+        "total_cold_start_ms": to_ms(disk_ns + session_ns + compile_ns)
+    })
+}
+
 fn percentile(sorted: &[u128], numerator: usize) -> u128 {
     let index = (sorted.len() * numerator).div_ceil(100) - 1;
     sorted[index]
@@ -65,11 +75,23 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
     let image_path = &args[1];
 
     let graph: GraphSpec = serde_json::from_str(ONNX_GRAPH)?;
+
+    // Cold start is measured once, before any warmup or timed iteration, and
+    // reported separately from the warmed single-image stage latency.
+    let cold_start = Instant::now();
+    let model_bytes = std::fs::read(model_path).map_err(invalid)?;
+    let after_disk = Instant::now();
+    let unit = Arc::new(OnnxCpuFlowUnit::load_from_memory(&model_bytes)?);
+    let after_session = Instant::now();
     let mut runtime = Runtime::default();
-    runtime
-        .registry_mut()
-        .register(Arc::new(OnnxCpuFlowUnit::load(model_path)?))?;
+    runtime.registry_mut().register(unit)?;
     let plan = runtime.compile(&graph)?;
+    let after_compile = Instant::now();
+    let cold_start_ms = cold_start_json(
+        (after_disk - cold_start).as_nanos(),
+        (after_session - after_disk).as_nanos(),
+        (after_compile - after_session).as_nanos(),
+    );
 
     let mut decode_ns = Vec::with_capacity(iterations);
     let mut preprocess_ns = Vec::with_capacity(iterations);
@@ -163,6 +185,10 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
             },
             "mean_stage_sum_ms": mean_stage_sum_ms,
             "max_stage_total_reconciliation_delta_ns": maximum_stage_reconciliation_delta_ns,
+            "cold_start_ms": cold_start_ms,
+            "cold_start_reported_separately": true,
+            "cold_start_measured_once": true,
+            "cold_start_before_warmup": true,
             "estimated_sequential_images_per_second_from_mean": if mean_total_ms > 0.0 {
                 1000.0 / mean_total_ms
             } else {
@@ -173,7 +199,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
             "onnx_session_and_graph_compile_excluded": true,
             "file_read_and_decode_included": true,
             "worker_spawn_and_graph_transport_included": true,
-            "warning": "Sequential one-image requests with OS file cache. Stage p50/p95 are separately computed and are not additive. This is not a live-stream throughput, GPU/NPU, or independent detection accuracy benchmark."
+            "warning": "Sequential one-image requests with OS file cache. Stage p50/p95 are separately computed and are not additive. cold_start_ms is a single pre-warmup measurement and must not be added to warmed stage latency. This is not a live-stream throughput, GPU/NPU, or independent detection accuracy benchmark, and 1000/mean_ms is not a measured video FPS."
         }))?
     );
     Ok(())
@@ -181,7 +207,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{count, percentile, statistics};
+    use super::{cold_start_json, count, percentile, statistics};
 
     #[test]
     fn validates_warmup_and_iteration_bounds() {
@@ -201,6 +227,15 @@ mod tests {
         assert_eq!(result["mean"], 2.0);
         assert_eq!(result["p50"], 2.0);
         assert_eq!(result["p95"], 3.0);
+    }
+
+    #[test]
+    fn cold_start_components_are_additive() {
+        let result = cold_start_json(1_000_000, 2_000_000, 3_000_000);
+        assert_eq!(result["model_disk_read_ms"], 1.0);
+        assert_eq!(result["onnx_session_create_ms"], 2.0);
+        assert_eq!(result["graph_compile_ms"], 3.0);
+        assert_eq!(result["total_cold_start_ms"], 6.0);
     }
 
     #[test]

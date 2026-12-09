@@ -1,0 +1,442 @@
+{
+  "detection_count": 5,
+  "detections": [
+    {
+      "anchor": 8256,
+      "candidate_index": 8256,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence": 0.8906010389328003,
+      "xyxy": [
+        670.456449508667,
+        380.84013748168945,
+        809.9301166534424,
+        879.6718940734863
+      ],
+      "xyxy_model": [
+        477.3075256347656,
+        225.68304443359375,
+        559.9585876464844,
+        521.2870483398438
+      ]
+    },
+    {
+      "anchor": 8227,
+      "candidate_index": 8227,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence": 0.8831331133842468,
+      "xyxy": [
+        221.6967544555664,
+        407.45750427246094,
+        343.7861022949219,
+        856.2237396240234
+      ],
+      "xyxy_model": [
+        211.3758544921875,
+        241.456298828125,
+        283.72509765625,
+        507.391845703125
+      ]
+    },
+    {
+      "anchor": 8245,
+      "candidate_index": 8245,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence": 0.8778122663497925,
+      "xyxy": [
+        50.690216302871704,
+        397.3124198913574,
+        244.40156149864197,
+        905.4059600830078
+      ],
+      "xyxy_model": [
+        110.03864669799805,
+        235.44439697265625,
+        224.8305549621582,
+        536.536865234375
+      ]
+    },
+    {
+      "anchor": 8169,
+      "candidate_index": 8169,
+      "class_id": 5,
+      "class_name": "bus",
+      "confidence": 0.8427031636238098,
+      "xyxy": [
+        34.63739490509033,
+        229.5406322479248,
+        797.4113416671753,
+        767.1997203826904
+      ],
+      "xyxy_model": [
+        100.52586364746094,
+        136.02407836914062,
+        552.5400543212891,
+        454.6368713378906
+      ]
+    },
+    {
+      "anchor": 7445,
+      "candidate_index": 7445,
+      "class_id": 0,
+      "class_name": "person",
+      "confidence": 0.4340181350708008,
+      "xyxy": [
+        0.4500446319580078,
+        549.861946105957,
+        57.63553047180176,
+        868.3685073852539
+      ],
+      "xyxy_model": [
+        80.26669311523438,
+        325.8441162109375,
+        114.15438842773438,
+        514.5887451171875
+      ]
+    }
+  ],
+  "host": {
+    "machine": "aarch64",
+    "platform": "Linux-5.10.0-182.0.0.95.r3706_293.hce2.aarch64-aarch64-with-glibc2.34",
+    "processor": "aarch64"
+  },
+  "inference_ms": 364.8800849914551,
+  "input_tensor": {
+    "count": 1228800,
+    "dtype": "f32_le",
+    "sha256": "56d5aad4cf3141b87e61fdcfa8cd21f2a17e8af1bb434942642939ecb7c5b0ba",
+    "shape": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "stats": {
+      "count": 1228800,
+      "max": 1.0,
+      "mean": 0.4561675499653658,
+      "mean_abs": 0.4561675499653658,
+      "min": 0.0
+    }
+  },
+  "kind": "independent-python-onnxruntime-reference",
+  "nature": "Independent preprocessing/postprocessing implementation (OpenCV + NMS written in this script). Both sides execute the same ONNX graph through ONNX Runtime CPU, so this is not an independent ONNX kernel oracle.",
+  "postprocess": {
+    "class_aware_nms": true,
+    "confidence_threshold": 0.25,
+    "iou_threshold": 0.45,
+    "max_detections": 300,
+    "nms_rule": "greedy, confidence desc then anchor asc, IoU strictly greater suppressed",
+    "pre_nms_top_k": 3000
+  },
+  "preprocess": {
+    "color_order": "RGB",
+    "input_shape": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "letterbox": {
+      "gain": 0.5925925925925926,
+      "left": 80,
+      "scaled_height": 640,
+      "scaled_width": 480,
+      "top": 0
+    },
+    "padding_rgb": [
+      114,
+      114,
+      114
+    ],
+    "resize": "cv2.INTER_LINEAR",
+    "scale": 0.00392156862745098
+  },
+  "provenance": {
+    "image_git_blob": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+    "image_git_blob_expected": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+    "image_git_blob_verified": true,
+    "image_sha256": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63",
+    "image_sha256_expected": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63",
+    "image_source": "https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg",
+    "model_license": "AGPL-3.0 (Ultralytics YOLOv8 weights; obtain commercial license where applicable)",
+    "model_sha256": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+    "model_sha256_expected": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+    "model_sha256_verified": true,
+    "model_source": "https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx"
+  },
+  "raw_output": {
+    "candidates_above_confidence": 46,
+    "count": 705600,
+    "dtype": "f32_le",
+    "sha256": "5802af01e3984028f6e5d98fc62abb328d7a1e47a1ab1c6f51976b5df17a6969",
+    "shape": [
+      1,
+      84,
+      8400
+    ],
+    "stats": {
+      "groups": {
+        "class": {
+          "count": 672000,
+          "max": 0.8906010389328003,
+          "mean": 5.83811074584013e-05,
+          "mean_abs": 5.838732479051465e-05,
+          "min": -1.1920928955078125e-07
+        },
+        "cx": {
+          "count": 8400,
+          "max": 636.2059326171875,
+          "mean": 319.96087343803475,
+          "mean_abs": 319.96087343803475,
+          "min": 2.8516740798950195
+        },
+        "cy": {
+          "count": 8400,
+          "max": 637.265625,
+          "mean": 320.6882163322256,
+          "mean_abs": 320.6882163322256,
+          "min": 3.0966007709503174
+        },
+        "h": {
+          "count": 8400,
+          "max": 504.955322265625,
+          "mean": 71.26533243582362,
+          "mean_abs": 71.26533243582362,
+          "min": 4.293731689453125
+        },
+        "w": {
+          "count": 8400,
+          "max": 459.81500244140625,
+          "mean": 66.44666474143663,
+          "mean_abs": 66.44666474143663,
+          "min": 5.65498161315918
+        }
+      },
+      "overall": {
+        "count": 705600,
+        "max": 637.265625,
+        "mean": 9.266259017096633,
+        "mean_abs": 9.266259023017902,
+        "min": -1.1920928955078125e-07
+      }
+    },
+    "top_candidates": [
+      {
+        "anchor": 8256,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8906010389328003,
+        "cx": 518.633056640625,
+        "cy": 373.48504638671875,
+        "h": 295.60400390625,
+        "w": 82.65106201171875
+      },
+      {
+        "anchor": 8227,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8831331133842468,
+        "cx": 247.55047607421875,
+        "cy": 374.424072265625,
+        "h": 265.935546875,
+        "w": 72.3492431640625
+      },
+      {
+        "anchor": 8245,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8778122663497925,
+        "cx": 167.43460083007812,
+        "cy": 385.9906311035156,
+        "h": 301.09246826171875,
+        "w": 114.79190826416016
+      },
+      {
+        "anchor": 8228,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8730363845825195,
+        "cx": 248.31527709960938,
+        "cy": 373.89129638671875,
+        "h": 267.5963439941406,
+        "w": 71.8853759765625
+      },
+      {
+        "anchor": 8248,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8728225231170654,
+        "cx": 248.042724609375,
+        "cy": 373.66534423828125,
+        "h": 266.668212890625,
+        "w": 72.31010437011719
+      },
+      {
+        "anchor": 8247,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8714503049850464,
+        "cx": 247.6241912841797,
+        "cy": 374.9159851074219,
+        "h": 266.25250244140625,
+        "w": 72.50820922851562
+      },
+      {
+        "anchor": 8244,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8680802583694458,
+        "cx": 167.88003540039062,
+        "cy": 386.208251953125,
+        "h": 300.0244140625,
+        "w": 113.93980407714844
+      },
+      {
+        "anchor": 8236,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8664007782936096,
+        "cx": 518.6058349609375,
+        "cy": 374.88018798828125,
+        "h": 295.6869812011719,
+        "w": 83.2711181640625
+      },
+      {
+        "anchor": 8208,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8602007031440735,
+        "cx": 247.8939208984375,
+        "cy": 373.6093444824219,
+        "h": 268.03228759765625,
+        "w": 70.89207458496094
+      },
+      {
+        "anchor": 8265,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8582664728164673,
+        "cx": 167.63194274902344,
+        "cy": 385.5362243652344,
+        "h": 301.22882080078125,
+        "w": 115.7046890258789
+      },
+      {
+        "anchor": 8285,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.844528317451477,
+        "cx": 167.82461547851562,
+        "cy": 385.9452819824219,
+        "h": 299.24029541015625,
+        "w": 116.23102569580078
+      },
+      {
+        "anchor": 8267,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8443195223808289,
+        "cx": 247.44674682617188,
+        "cy": 373.843017578125,
+        "h": 266.3555908203125,
+        "w": 72.49772644042969
+      },
+      {
+        "anchor": 8207,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8442315459251404,
+        "cx": 247.15460205078125,
+        "cy": 374.3466796875,
+        "h": 267.7962646484375,
+        "w": 72.16178894042969
+      },
+      {
+        "anchor": 8264,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8427111506462097,
+        "cx": 168.34449768066406,
+        "cy": 385.67822265625,
+        "h": 300.7723388671875,
+        "w": 115.02106475830078
+      },
+      {
+        "anchor": 8169,
+        "class_id": 5,
+        "class_name": "bus",
+        "confidence": 0.8427031636238098,
+        "cx": 326.532958984375,
+        "cy": 295.3304748535156,
+        "h": 318.61279296875,
+        "w": 452.0141906738281
+      },
+      {
+        "anchor": 8224,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.842552900314331,
+        "cx": 167.93536376953125,
+        "cy": 386.677490234375,
+        "h": 299.4586486816406,
+        "w": 114.205810546875
+      },
+      {
+        "anchor": 8189,
+        "class_id": 5,
+        "class_name": "bus",
+        "confidence": 0.8416180610656738,
+        "cx": 326.9120178222656,
+        "cy": 298.3471374511719,
+        "h": 323.28533935546875,
+        "w": 456.08416748046875
+      },
+      {
+        "anchor": 8276,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.8302006125450134,
+        "cx": 518.5259399414062,
+        "cy": 374.40338134765625,
+        "h": 292.7798156738281,
+        "w": 83.28176879882812
+      },
+      {
+        "anchor": 8255,
+        "class_id": 0,
+        "class_name": "person",
+        "confidence": 0.815738320350647,
+        "cx": 518.2047119140625,
+        "cy": 374.4863586425781,
+        "h": 293.72747802734375,
+        "w": 84.06326293945312
+      },
+      {
+        "anchor": 8190,
+        "class_id": 5,
+        "class_name": "bus",
+        "confidence": 0.8080780506134033,
+        "cx": 322.8891296386719,
+        "cy": 293.09014892578125,
+        "h": 312.96978759765625,
+        "w": 455.74725341796875
+      }
+    ]
+  },
+  "recorded_at": "2026-12-09T16:35:20Z",
+  "schema_version": 1,
+  "source_image_height": 1080,
+  "source_image_width": 810,
+  "tools": {
+    "numpy": "2.0.2",
+    "onnxruntime": "1.19.2",
+    "opencv": "5.1.0",
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "python": "3.9.9"
+  }
+}
