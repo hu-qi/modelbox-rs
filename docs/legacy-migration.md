@@ -41,6 +41,13 @@ graphconf = '''digraph hello_legacy {
 
 **No automatic conversion** is performed for unknown legacy FlowUnits, GPU/CUDA/Ascend devices, nonzero `deviceid`, custom driver directories, model loading, external libraries, network/HTTP/video IO, subgraphs, loops/conditional edges, Graphviz implicit node declarations, general Graphviz features, unsupported node attributes or arbitrary options. An unsupported attribute produces a specific error instead of silently changing the graph's semantics.
 
+Graph-level default node statements (`node [shape=Mrecord]`) are accepted only
+for inert presentation keys (`shape`, `style`, `label`). A graph-level default
+that carries execution semantics — for example `node [device=cuda]`,
+`node [deviceid=1]` or `node [flowunit=...]` — aborts the import with
+`LegacyImportError` and is reported as an `unsupported_graph_defaults` blocker
+by preflight and by `normalize_legacy`; it is never silently dropped.
+
 Legacy ModelBox supports more graph forms and types than ModelBox-RS currently does. Even when a graph converts, this does not demonstrate binary or functional equivalence for the general legacy ModelBox engine: it proves only that a limited set of compatible text-only operators and topology can be validated and executed on Rust.
 
 The import endpoint remains bound to `127.0.0.1` and accepts at most **128 KiB** of legacy text. No arbitrary file paths, commands or plugin directories are accepted from the browser. The source is never executed; only the hardcoded `cargo validate` command is invoked on a temporary JSON graph.
