@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/modelbox-core", "crates/modelbox-cli"]
+members = ["crates/modelbox-core", "crates/modelbox-cli", "crates/modelbox-ffi"]
 resolver = "2"
 
 [workspace.package]
