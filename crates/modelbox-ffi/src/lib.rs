@@ -1,8 +1,10 @@
 //! ModelBox stable C ABI.
 //!
 //! Exposes the Rust runtime graph executor behind a small, versioned C surface.
-//! All strings crossing the boundary are UTF-8 and owned by this library; callers
-//! must release returned `char*` values with [`modelbox_free_string`].
+//! All strings crossing the boundary are UTF-8. Ownership is explicit: strings
+//! returned by [`modelbox_run`] are owned by the caller and must be released with
+//! [`modelbox_free_string`]; [`modelbox_last_error`] returns a borrowed pointer
+//! that must not be freed.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -52,7 +54,7 @@ pub extern "C" fn modelbox_version() -> *const c_char {
 ///
 /// Returns a heap-allocated JSON string describing the `RunResult` on success,
 /// or a null pointer on failure (query [`modelbox_last_error`]). The caller owns
-/// the returned string and must free it with [`modelbox_free_string`].
+/// the returned string and must release it with [`modelbox_free_string`].
 #[no_mangle]
 pub extern "C" fn modelbox_run(
     graph_json: *const c_char,
@@ -106,7 +108,11 @@ pub extern "C" fn modelbox_run(
     }
 }
 
-/// Frees a string previously returned by [`modelbox_run`] or [`modelbox_last_error`].
+/// Frees an owned string previously returned by [`modelbox_run`].
+///
+/// This must not be called on the borrowed pointer returned by
+/// [`modelbox_last_error`], which is owned by this library and valid until the
+/// next call that mutates the error state.
 #[no_mangle]
 pub extern "C" fn modelbox_free_string(ptr: *mut c_char) {
     if ptr.is_null() {
@@ -119,8 +125,9 @@ pub extern "C" fn modelbox_free_string(ptr: *mut c_char) {
 
 /// Returns a pointer to the last error message, or null when no error is set.
 ///
-/// The returned pointer is borrowed and remains valid until the next call that
-/// mutates the error state. It must not be freed.
+/// The returned pointer is borrowed from this library and remains valid until
+/// the next call that mutates the error state. It must not be freed with
+/// [`modelbox_free_string`].
 #[no_mangle]
 pub extern "C" fn modelbox_last_error() -> *const c_char {
     LAST_ERROR.with(|slot| match slot.borrow().as_ref() {
