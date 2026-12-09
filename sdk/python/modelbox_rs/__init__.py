@@ -7,7 +7,7 @@ import ctypes
 import json
 import os
 import platform
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 
 _LIB_NAMES = {
     "Linux": "libmodelbox_ffi.so",
@@ -15,52 +15,85 @@ _LIB_NAMES = {
     "Windows": "modelbox_ffi.dll",
 }
 
+_ENV_LIB = "MODELBOX_FFI_LIB"
+
+_lib: Optional[ctypes.CDLL] = None
+
+
+def _target_triples() -> List[str]:
+    system = platform.system()
+    machine = platform.machine().lower()
+    if system == "Linux" and machine in ("x86_64", "amd64"):
+        return ["x86_64-unknown-linux-gnu"]
+    if system == "Darwin" and machine in ("arm64", "aarch64"):
+        return ["aarch64-apple-darwin"]
+    if system == "Windows" and machine in ("x86_64", "amd64"):
+        return ["x86_64-pc-windows-msvc"]
+    return []
+
 
 def _candidate_dirs() -> List[str]:
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.abspath(os.path.dirname(__file__))
     root = os.path.abspath(os.path.join(here, "..", "..", ".."))
-    return [
-        os.path.join(root, "target", "release"),
-        os.path.join(root, "target", "debug"),
-        os.path.join(root, "target"),
+    rel_dirs = [
+        os.path.join("target", "release"),
+        os.path.join("target", "debug"),
+        "target",
     ]
+    for triple in _target_triples():
+        rel_dirs.append(os.path.join("target", triple, "release"))
+        rel_dirs.append(os.path.join("target", triple, "debug"))
+    return [os.path.join(root, rel) for rel in rel_dirs]
 
 
 def _load_library() -> ctypes.CDLL:
     lib_name = _LIB_NAMES.get(platform.system(), "libmodelbox_ffi.so")
-    for directory in _candidate_dirs():
-        path = os.path.join(directory, lib_name)
+    candidates = []
+    env_lib = os.environ.get(_ENV_LIB)
+    if env_lib:
+        candidates.append(env_lib)
+    candidates.extend(
+        os.path.join(directory, lib_name) for directory in _candidate_dirs()
+    )
+
+    for path in candidates:
         if os.path.exists(path):
             return ctypes.CDLL(path)
+
     raise OSError(
-        "modelbox_ffi shared library not found; build it with "
-        "`cargo build -p modelbox-ffi`"
+        f"{lib_name} not found; build it with `cargo build -p modelbox-ffi` "
+        f"or set {_ENV_LIB} to the shared library path"
     )
 
 
-_lib = _load_library()
+def _get_lib() -> ctypes.CDLL:
+    global _lib
+    if _lib is None:
+        lib = _load_library()
+        lib.modelbox_version.restype = ctypes.c_char_p
+        lib.modelbox_version.argtypes = []
 
-_lib.modelbox_version.restype = ctypes.c_char_p
-_lib.modelbox_version.argtypes = []
+        lib.modelbox_run.restype = ctypes.POINTER(ctypes.c_char)
+        lib.modelbox_run.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
 
-_lib.modelbox_run.restype = ctypes.POINTER(ctypes.c_char)
-_lib.modelbox_run.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        lib.modelbox_free_string.restype = None
+        lib.modelbox_free_string.argtypes = [ctypes.POINTER(ctypes.c_char)]
 
-_lib.modelbox_free_string.restype = None
-_lib.modelbox_free_string.argtypes = [ctypes.POINTER(ctypes.c_char)]
-
-_lib.modelbox_last_error.restype = ctypes.c_char_p
-_lib.modelbox_last_error.argtypes = []
+        lib.modelbox_last_error.restype = ctypes.c_char_p
+        lib.modelbox_last_error.argtypes = []
+        _lib = lib
+    return _lib
 
 
 def version() -> str:
     """Return the semantic ABI version of the underlying runtime."""
-    return _lib.modelbox_version().decode("utf-8")
+    raw = _get_lib().modelbox_version()
+    return raw.decode("utf-8") if raw else "unknown"
 
 
 def _last_error() -> str:
-    ptr = _lib.modelbox_last_error()
-    return ptr.decode("utf-8") if ptr else "unknown error"
+    raw = _get_lib().modelbox_last_error()
+    return raw.decode("utf-8") if raw else "unknown error"
 
 
 def run(
@@ -75,7 +108,8 @@ def run(
     graph_text = graph if isinstance(graph, str) else json.dumps(graph)
     input_text = inputs if isinstance(inputs, str) else json.dumps(inputs)
 
-    ptr = _lib.modelbox_run(
+    lib = _get_lib()
+    ptr = lib.modelbox_run(
         graph_text.encode("utf-8"),
         input_text.encode("utf-8"),
     )
@@ -85,7 +119,7 @@ def run(
         raw = ctypes.cast(ptr, ctypes.c_char_p).value
         return json.loads(raw.decode("utf-8"))
     finally:
-        _lib.modelbox_free_string(ptr)
+        lib.modelbox_free_string(ptr)
 
 
 __all__ = ["version", "run"]
