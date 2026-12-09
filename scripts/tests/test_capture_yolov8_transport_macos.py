@@ -1,7 +1,14 @@
 """Pure validation tests; fixture timings are synthetic, NOT Mac measurements."""
+import contextlib
 import importlib.util
+import io
+import json
+import os
 import pathlib
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "capture-yolov8-transport-macos.py"
 spec = importlib.util.spec_from_file_location("transport_capture", SCRIPT)
@@ -15,7 +22,7 @@ def metadata():
         "machine": "arm64",
         "macos_version": "15.0",
         "cpu_brand": "Apple M2",
-        "rustc_version_verbose": "rustc 1.80.0",
+        "rustc_version_verbose": "rustc 1.80.0 (abcd 2024-01-01)",
         "git_commit": "f17a157",
         "git_dirty": False,
         "power_and_load_conditions_user_reported": "idle, AC power",
@@ -42,22 +49,35 @@ def sample():
     }
 
 
+def archive():
+    report = sample()
+    report["capture_metadata"] = metadata()
+    return report
+
+
+def run_main(argv):
+    """Invoke main() with argv; return exit code (SystemExit code coerced)."""
+    with mock.patch.object(module.sys, "argv", ["capture"] + argv), \
+            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            return module.main()
+        except SystemExit as exc:  # argparse usage errors
+            return exc.code
+
+
 class TransportCaptureValidationTests(unittest.TestCase):
     def test_accepts_structural_report(self):
         module.verify(sample())
 
     def test_accepts_archive_with_provenance(self):
-        report = sample()
-        report["capture_metadata"] = metadata()
-        module.verify_archive(report)
+        module.verify_archive(archive())
 
     def test_archive_requires_metadata(self):
         with self.assertRaises(ValueError):
             module.verify_archive(sample())
 
     def test_archive_requires_power_conditions(self):
-        report = sample()
-        report["capture_metadata"] = metadata()
+        report = archive()
         report["capture_metadata"]["power_and_load_conditions_user_reported"] = ""
         with self.assertRaises(ValueError):
             module.verify_archive(report)
@@ -65,9 +85,31 @@ class TransportCaptureValidationTests(unittest.TestCase):
     def test_archive_requires_provenance_keys(self):
         for key in ("macos_version", "cpu_brand", "rustc_version_verbose", "git_commit"):
             with self.subTest(key=key):
-                report = sample()
-                report["capture_metadata"] = metadata()
+                report = archive()
                 del report["capture_metadata"][key]
+                with self.assertRaises(ValueError):
+                    module.verify_archive(report)
+
+    def test_archive_rejects_empty_or_null_provenance_values(self):
+        for key in ("macos_version", "cpu_brand", "rustc_version_verbose", "git_commit"):
+            for bad in (None, "", "   "):
+                with self.subTest(key=key, bad=bad):
+                    report = archive()
+                    report["capture_metadata"][key] = bad
+                    with self.assertRaises(ValueError):
+                        module.verify_archive(report)
+
+    def test_archive_rejects_unknown_git_state(self):
+        report = archive()
+        report["capture_metadata"]["git_dirty"] = None
+        with self.assertRaises(ValueError):
+            module.verify_archive(report)
+
+    def test_archive_rejects_non_apple_silicon_machine(self):
+        for bad in ("x86_64", "", None):
+            with self.subTest(machine=bad):
+                report = archive()
+                report["capture_metadata"]["machine"] = bad
                 with self.assertRaises(ValueError):
                     module.verify_archive(report)
 
@@ -102,6 +144,114 @@ class TransportCaptureValidationTests(unittest.TestCase):
                 report[key] = bad
                 with self.assertRaises(ValueError):
                     module.verify(report)
+
+    def test_rejects_bool_as_measurement(self):
+        report = sample()
+        report["paired_graph_minus_direct_ms"][0] = True
+        with self.assertRaises(ValueError):
+            module.verify(report)
+        report = sample()
+        report["graph_identity_ms"]["p50"] = True
+        with self.assertRaises(ValueError):
+            module.verify(report)
+
+    def test_capture_metadata_marks_unknown_git_state(self):
+        with mock.patch.object(module, "command_output", return_value=None):
+            meta = module.capture_metadata("idle, AC power")
+        self.assertIsNone(meta["git_dirty"])
+
+    def test_capture_metadata_records_clean_and_dirty_tree(self):
+        for porcelain, expected in (("", False), (" M src/lib.rs\n", True)):
+            with self.subTest(porcelain=porcelain):
+                def fake_output(*args, **kwargs):
+                    return porcelain if args[:2] == ("git", "status") else "value"
+
+                with mock.patch.object(module, "command_output", side_effect=fake_output):
+                    meta = module.capture_metadata("idle, AC power")
+                self.assertIs(meta["git_dirty"], expected)
+
+
+class TransportCaptureCliTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+        (self.root / "benchmarks/datasets/detection").mkdir(parents=True)
+        (self.root / "benchmarks/datasets/detection/bus.jpg").write_bytes(b"jpeg")
+        cwd = pathlib.Path.cwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.root)
+
+    def test_verify_only_accepts_valid_archive(self):
+        path = self.root / "archive.json"
+        path.write_text(json.dumps(archive()), encoding="utf-8")
+        self.assertEqual(run_main(["--verify-only", str(path)]), 0)
+
+    def test_verify_only_rejects_missing_file(self):
+        self.assertEqual(run_main(["--verify-only", "missing.json"]), 1)
+
+    def test_verify_only_rejects_null_provenance(self):
+        report = archive()
+        report["capture_metadata"]["cpu_brand"] = None
+        path = self.root / "archive.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        self.assertEqual(run_main(["--verify-only", str(path)]), 1)
+
+    def test_refuses_without_environment(self):
+        self.assertEqual(run_main([]), 1)
+
+    def test_refuses_non_apple_silicon(self):
+        with mock.patch("platform.system", return_value="Linux"), \
+                mock.patch("platform.machine", return_value="x86_64"), \
+                mock.patch.object(module.subprocess, "run") as runner:
+            self.assertEqual(run_main(["--environment", "idle"]), 1)
+        runner.assert_not_called()
+
+    def test_refuses_benchmark_failure(self):
+        completed = subprocess.CompletedProcess(["cargo"], 101, stdout="", stderr="boom")
+        with mock.patch("platform.system", return_value="Darwin"), \
+                mock.patch("platform.machine", return_value="arm64"), \
+                mock.patch.object(module.subprocess, "run", return_value=completed):
+            self.assertEqual(run_main(["--environment", "idle"]), 1)
+
+    def test_refuses_benchmark_timeout(self):
+        with mock.patch("platform.system", return_value="Darwin"), \
+                mock.patch("platform.machine", return_value="arm64"), \
+                mock.patch.object(module.subprocess, "run",
+                                  side_effect=subprocess.TimeoutExpired(["cargo"], 1)):
+            self.assertEqual(run_main(["--environment", "idle"]), 1)
+
+    def test_refuses_invalid_stdout(self):
+        completed = subprocess.CompletedProcess(["cargo"], 0, stdout="{}", stderr="")
+        with mock.patch("platform.system", return_value="Darwin"), \
+                mock.patch("platform.machine", return_value="arm64"), \
+                mock.patch.object(module.subprocess, "run", return_value=completed):
+            self.assertEqual(run_main(["--environment", "idle"]), 1)
+
+    def test_refuses_overwrite_existing_baseline(self):
+        out = self.root / "existing.json"
+        out.write_text("{}", encoding="utf-8")
+        with mock.patch("platform.system", return_value="Darwin"), \
+                mock.patch("platform.machine", return_value="arm64"), \
+                mock.patch.object(module.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess(
+                                      ["cargo"], 0, stdout=json.dumps(sample()), stderr="")), \
+                mock.patch.object(module, "capture_metadata", return_value=metadata()):
+            self.assertEqual(run_main(["--environment", "idle", "--output", str(out)]), 1)
+        self.assertEqual(out.read_text(encoding="utf-8"), "{}")
+
+    def test_writes_validated_archive(self):
+        out = self.root / "fresh.json"
+        with mock.patch("platform.system", return_value="Darwin"), \
+                mock.patch("platform.machine", return_value="arm64"), \
+                mock.patch.object(module.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess(
+                                      ["cargo"], 0, stdout=json.dumps(sample()), stderr="")), \
+                mock.patch.object(module, "capture_metadata", return_value=metadata()):
+            self.assertEqual(run_main(["--environment", "idle", "--output", str(out)]), 0)
+        written = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(written["capture_metadata"]["cpu_brand"], "Apple M2")
 
 
 if __name__ == "__main__":
