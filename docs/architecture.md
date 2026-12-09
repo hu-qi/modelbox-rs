@@ -25,6 +25,38 @@ A small, testable CPU-first execution engine which preserves the design value of
 - Rust trait objects are a **source-compatible Rust extension API**, not a stable shared-library ABI.
 - No claim of cross-device zero-copy or original ModelBox plugin compatibility.
 
+## Streaming session (P2-01)
+
+`Runtime::open_stream(plan, StreamOptions)` keeps the same one-thread-per-node and
+bounded-per-edge pipeline but replaces the finite source batch with a bounded
+**ingress** queue and terminal capture with a bounded **egress** queue:
+
+~~~text
+caller --ingest--> [bounded ingress] --> source worker --> bounded edges --> terminal workers
+       --> [bounded egress] --> caller (next_frame)
+~~~
+
+- Both queues are finite and configurable (`ingress_capacity`, `egress_capacity`,
+  1..=65536, default 16). A full ingress queue blocks `ingest`; a caller that stops
+  consuming fills egress, blocks terminal workers, and that backpressure propagates
+  upstream to `ingest`. There is no unbounded buffering in this path.
+- The session owns a monotonic `FrameId` (from 1) per ingested frame. One frame
+  carries the same id on every terminal port, so results are correlatable
+  end-to-end. A rejected attempt (`ingest_timeout` expiry or a closed session)
+  consumes one id, so identifiers are increasing but not necessarily gapless.
+- Lifecycle is explicit: `finish` closes the input, drains while workers converge
+  (draining must interleave with joining, otherwise a full egress queue deadlocks),
+  joins every worker and returns a `StreamSummary`; `close`/`cancel(reason)` signal
+  the shared cancellation atomic, abandon in-flight terminal frames, join and
+  report the cancelled summary. Terminal state is sticky: repeating `finish`/`close`
+  returns the recorded outcome instead of joining again.
+- `ingest` and `next_frame` take `&self`, so one session can be shared by a
+  producer and a consumer thread; `finish`/`close` take `&mut self`.
+- Boundaries: still exactly one source, static DAG, one frame per sequence per
+  edge, no windowed join or multi-source semantics. A third-party FlowUnit blocked
+  inside `process` cannot be interrupted, so `close` waits for that call to return;
+  worker isolation, pooling and long-running resource reclamation remain P2-02.
+
 ## Operational boundaries
 
 This version materializes all input frames before execution and all captured output frames after execution. It is not a zero-copy streaming system. A worker per node is chosen for correctness and clarity, not scaling to thousands of nodes. Backpressure bounds edge queues, but not source batch storage or returned outputs.

@@ -37,13 +37,14 @@ CLI -> text inputs -> core.input -> bounded channels -> FlowUnits
 
 - Typed ports and compile-time edge checking; duplicate IDs, invalid ports, multi-writer inputs, cycles, and missing required inputs are rejected.
 - Dedicated OS-thread worker per node, bounded crossbeam channels, deterministic per-port source ordering, fan-out/fan-in synchronizing on frame sequence.
+- Bounded streaming session via `Runtime::open_stream`: continuous `ingest`, session-assigned frame IDs shared by every terminal port, finite ingress/egress queues that propagate backpressure, and explicit `finish` / `close` / `cancel` lifecycle with cooperative cancellation.
 - Custom Rust FlowUnits via FlowRegistry; built-ins: core.input, core.output, text.uppercase, text.prefix, text.concat.
 - Error propagation, cooperative cancellation, and output type checking.
 - CI includes formatting, Clippy, unit/integration tests, and a CLI smoke test on Linux, macOS and Windows.
 
 ## Scope and limitations
 
-The v0.1 execution model is deliberately narrow: exactly one externally driven source, finite batches, one frame per sequence per edge, static DAG, strict type equality, owned in-memory values, and one thread per node. It has no unbounded stream API, windowed join, multi-source semantics, tensor/device allocation, inference backend, UI, dynamic plugin ABI, or ModelBox TOML/DOT importer. This limitation is intentional, not an implicit compatibility claim.
+The v0.1 execution model is deliberately narrow: exactly one externally driven source, static DAG, one frame per sequence per edge, strict type equality, owned in-memory values, and one thread per node. Execution is either a finite batch (`run`/`run_many`/`run_plan`) or a bounded streaming session (`open_stream`) whose ingress and egress queues are both finite. It has no unbounded stream API, windowed join, multi-source semantics, tensor/device allocation, inference backend, UI, dynamic plugin ABI, or ModelBox TOML/DOT importer. This limitation is intentional, not an implicit compatibility claim.
 
 A future version will add Tokio-based I/O, CPU task pools, hardware backends through safe FFI boundaries, telemetry, and graph import. We will measure throughput, latency, peak RSS, error recovery and hardware behavior against reproducible reference workloads before claiming performance parity.
 
