@@ -1,0 +1,13 @@
+{
+  "type": "cpu_buffer",
+  "value": {
+    "data": [0, 10, 20, 30, 128, 200, 255, 1, 2, 3, 4, 5],
+    "metadata": {
+      "frames": 3,
+      "format": "rgb24",
+      "height": 1,
+      "width": 4,
+      "ready": true
+    }
+  }
+}

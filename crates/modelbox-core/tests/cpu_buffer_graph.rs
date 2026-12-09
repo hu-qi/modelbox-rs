@@ -114,3 +114,25 @@ fn source_rejects_old_untyped_bytes_before_workers_spawn() {
     assert!(error.to_string().contains("source frame 0"));
     assert_eq!(input().data_type(), DataType::CpuBuffer);
 }
+
+const VIDEO_PIPELINE: &str = include_str!("../../../examples/car_detection_video_pipeline.json");
+const VIDEO_FRAMES: &str = include_str!("../../../examples/car_detection_video_frames.json");
+
+#[test]
+fn video_pipeline_preserves_three_frame_batch_bytes_and_metadata() {
+    let graph: GraphSpec = serde_json::from_str(VIDEO_PIPELINE).unwrap();
+    let value: Value = serde_json::from_str(VIDEO_FRAMES).unwrap();
+    let output = Runtime::default().run(&graph, value.clone()).unwrap();
+    assert_eq!(output.input_count, 1);
+    let produced = output.outputs["sink.out"][0].clone();
+    assert_eq!(produced, value);
+    let buffer = match produced {
+        Value::CpuBuffer(buffer) => buffer,
+        _ => panic!("expected CPU buffer"),
+    };
+    assert_eq!(
+        buffer.data(),
+        &[0, 10, 20, 30, 128, 200, 255, 1, 2, 3, 4, 5]
+    );
+    assert_eq!(buffer.metadata()["frames"], BufferMetaValue::Integer(3));
+}
