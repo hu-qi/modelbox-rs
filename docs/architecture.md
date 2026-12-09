@@ -66,7 +66,7 @@ caller --ingest--> [bounded ingress] --> source worker --> bounded edges --> ter
 
 ## Operational boundaries
 
-This version materializes all input frames before execution and all captured output frames after execution. It is not a zero-copy streaming system. A worker per node is chosen for correctness and clarity, not scaling to thousands of nodes. Backpressure bounds edge queues, but not source batch storage or returned outputs.
+The finite-batch path (`run_plan`) materializes all input frames before execution and all captured output frames after execution, and its backpressure bounds edge queues but not source batch storage or returned outputs. The streaming session (P2-01) materializes neither: it ingests frames one at a time and bounds the whole caller-to-caller path (ingress, edges, egress). It is not a zero-copy streaming system. A worker per node is chosen for correctness and clarity, not scaling to thousands of nodes.
 
 There is no forced thread termination. A third-party FlowUnit which blocks indefinitely inside process cannot currently be cancelled. Device isolation, worker supervision, and process-level recovery are future milestones.
 
