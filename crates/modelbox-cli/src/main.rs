@@ -23,6 +23,8 @@ mod mnist_png;
 #[cfg(feature = "onnx")]
 mod yolo_infer;
 mod yolo_post;
+#[cfg(feature = "onnx")]
+mod yolo_trace;
 
 const DEMO: &str = include_str!("../../../examples/hello.json");
 #[cfg(feature = "onnx")]
@@ -45,7 +47,7 @@ fn usage() -> &'static str {
   modelbox eval-mnist-csv <model.onnx> <labeled-test.csv> [min_correct]   (requires --features onnx)
   modelbox eval-mnist-idx <model.onnx> <images.idx3-ubyte> <labels.idx1-ubyte> [min_correct]   (requires --features onnx)
   modelbox postprocess-yolo <tensor.json|infer-output.json> <model_width> <model_height> [confidence] [iou] [max_detections]
-  modelbox detect-yolov8 <yolov8n.onnx> <image.jpg|png> [confidence] [iou]   (requires --features onnx)
+  modelbox detect-yolov8 <yolov8n.onnx> <image.jpg|png> [confidence] [iou] [--trace-dir DIR]   (requires --features onnx)
   modelbox bench <model.onnx> <tensor.json> [iterations] [warmup]   (requires --features onnx)
   modelbox bench-batch <model.onnx> <tensor.json> [items] [warmup]   (requires --features onnx)
   modelbox bench-overhead <tensor.json> [items] [warmup]   (requires --features onnx)
