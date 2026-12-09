@@ -7,7 +7,7 @@
 - [x] CLI 新增 `compatibility --json`
 - [x] 新增 `docs/versioning.md`
 - [x] 新增 `crates/modelbox-core/tests/compatibility.rs` 兼容性校验器
-- [x] CI 增加 compatibility smoke
+- [ ] CI 增加 compatibility smoke（未完成/受阻塞：bot token 缺 workflow scope，本 PR 未修改 `.github/workflows/ci.yml`；CI 目前仅在 `cargo test` 中执行 `tests/compatibility.rs`）
 - [x] `cargo fmt` / `cargo clippy` / `cargo test` 全绿
 - [ ] 提交、推送、建 PR、Issue 评论、A2A 通知 QA
 

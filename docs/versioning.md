@@ -111,5 +111,9 @@ cargo run -p modelbox-cli -- compatibility --json
 cargo test -p modelbox-core --test compatibility
 ```
 
-CI runs the compatibility manifest smoke on the Rust matrix. The tests are the
-executable guard that these boundaries do not drift silently.
+CI currently runs these compatibility tests only through the workspace
+`cargo test` step, which executes `tests/compatibility.rs`. The separate
+`compatibility --json` CLI smoke is not wired into the workflow yet (adding it
+requires workflow scope to push `.github/workflows/`); until the maintainers add
+that step, the tests are the executable guard that these boundaries do not drift
+silently.

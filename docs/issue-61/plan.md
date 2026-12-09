@@ -36,13 +36,16 @@
 - `manifest_reports_current_versions`：版本常量正确。
 - `manifest_denies_cpp_abi_binary_compat`：`cpp_abi_binary_compatible == false`，对应边界 `NotProvided` 且 `binary_abi == true`。
 - `manifest_has_no_shipped_c_abi`：`c_abi_version == None`，C ABI 边界 `Planned`。
-- `manifest_boundaries_are_unique_and_documented`：surface 唯一、notes 非空。
-- `native_graph_schema_shape_matches_manifest`：`examples/hello.json` 顶层字段与 Graph Schema 版本声明一致。
+- `manifest_surfaces_are_unique_and_documented`：surface 唯一、notes 非空。
+- `native_graph_schema_shape_matches_manifest`：`GraphSpec` 序列化后的真实键集与 Graph Schema 版本声明一致。
+- `native_graph_schema_round_trips_through_graph_spec`：`examples/hello.json` 经 `from_value` 反序列化为 `GraphSpec` 后仍保持同一形状。
 - `manifest_serializes_to_stable_structure`：JSON 序列化后关键字段存在且类型正确。
 
 ### 6. CI
 
 rust job 增加 `modelbox compatibility --json` smoke，并用 Python 断言关键字段与“无 C++ ABI”。
+
+> 状态：受阻塞，未落地。bot token 缺 workflow scope，本 PR 未修改 `.github/workflows/ci.yml`；CI 目前仅在 `cargo test` 步骤中执行 `tests/compatibility.rs`，CLI smoke 待维护者补充。
 
 ## 风险与回退
 
