@@ -244,3 +244,23 @@ Do **not** subtract this identity benchmark's mean from the 1.50 ms real-model g
 ### Ownership invariant for model-free transport
 
 The `bench-transport-yolov8` control also asserts **pointer identity** for the 4,915,200-byte tensor after both the three-node Graph pipeline and direct owned FlowUnit. Both input allocations are constructed **before** the timed windows, then the single-consumer route must preserve each buffer's backing allocation unchanged. The JSON fields `graph_tensor_buffer_reused` and `direct_tensor_buffer_reused` only report `true` after explicit checks pass; the CLI exits nonzero if a hidden copy is introduced. An additional Rust integration test checks the Graph output pointer directly. This invariant applies to the identity-flow path, **not** ONNX Runtime's private tensor marshaling or memory allocations.
+
+### P0-01 Mac Release capture and archive gate
+
+No Mac Release model-free transport baseline is committed yet; the platform that produces it must be the maintainer's own Apple Silicon Mac mini. The reproducible capture path is:
+
+```bash
+bash scripts/fetch-yolov8n-demo.sh
+python3 scripts/capture-yolov8-transport-macos.py --environment "idle, AC power"
+```
+
+The wrapper refuses to run on non-Apple-Silicon hosts, executes the real `bench-transport-yolov8 ... 21 5` command, rejects reports that violate the P0-01 acceptance contract (`profile=release`, `input_tensor_bytes=4915200`, `measured_pairs=21`, `warmup_pairs=5`, `onnx_model_loaded=false`, exact output equality, both buffer-reuse flags, consistent percentile ordering), records the observed macOS version, CPU brand string, `rustc -Vv`, git commit and user-reported power/load state, and writes `benchmarks/baselines/<date>-macos-arm64-yolov8n-owned-transport-release.json`. It never overwrites an existing archive and never fabricates missing provenance.
+
+An archived baseline can be re-validated without a Mac:
+
+```bash
+python3 scripts/capture-yolov8-transport-macos.py --verify-only \
+  benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-owned-transport-release.json
+```
+
+The validator's unit tests gate the capture/report contract in CI. The archive is evidence of one observed local run, not a statistical A/B estimate, and its mean must not be subtracted from the 1.5037 ms real-model Graph-vs-direct gap to claim pure scheduler overhead.
