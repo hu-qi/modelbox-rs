@@ -3,6 +3,7 @@
 .DS_Store
 .idea/
 .vscode/
+__pycache__/
 
 # Downloaded full MNIST dataset; exclude from git and release tarballs.
 /benchmarks/datasets/
