@@ -100,7 +100,7 @@
       "tracked_in_git": true,
       "redistribution": {
         "in_repo": true,
-        "in_release_artifacts": "permitted_with_notice_and_separate_license"
+        "in_release_artifacts": "prohibited"
       },
       "commercial_use": "unknown",
       "obligations": [

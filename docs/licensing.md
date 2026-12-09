@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 仓库代码（Apache-2.0） | 是 | 是 | 按 Apache-2.0 |
 | `examples/mnist.onnx`（MIT，已跟踪） | 是 | 是，保留归属与许可 | 允许 |
-| `benchmarks/fixtures/mnist-test-10.csv`（GPL-2.0，已跟踪） | 是 | 谨慎，须保留许可且与 Apache-2.0 代码隔离 | 未确认 |
+| `benchmarks/fixtures/mnist-test-10.csv`（GPL-2.0，已跟踪） | 是 | **否**（copyleft，不随发布产物分发） | 未确认 |
 | YOLOv8n 权重（AGPL-3.0） | **否** | **否** | 需 Ultralytics 单独授权 |
 | `bus.jpg` 照片（上游 AGPL-3.0，图片级待确认） | **否** | **否** | 需单独确认/授权 |
 | MNIST IDX 测试集（上游许可未确认） | **否** | **否** | 未确认 |
@@ -30,7 +30,7 @@
 | `yolov8n-onnx-weight` | model | `benchmarks/datasets/detection/yolov8n.onnx`，下载自 Hugging Face `webml/yolov8n` | SHA256 `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` | AGPL-3.0 | 否 | 禁止 | 需授权 |
 | `bus-jpg-photo` | image | `benchmarks/datasets/detection/bus.jpg`，下载自 `ultralytics/assets` | Git blob SHA1 `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe` | AGPL-3.0（图片级待确认） | 否 | 禁止 | 需授权 |
 | `mnist-onnx-model` | model | `examples/mnist.onnx` | Git blob SHA1 `fc1a3f733c6e6243dd23dacb125b7a372de55a50` | MIT | 是 | 允许，保留声明 | 允许 |
-| `mnist-test-10-csv` | dataset | `benchmarks/fixtures/mnist-test-10.csv` | Git blob SHA1 `2eb1befad4869b1b824d9158df4e0f273fd86097` | GPL-2.0 | 是 | 谨慎，保留许可 | 未确认 |
+| `mnist-test-10-csv` | dataset | `benchmarks/fixtures/mnist-test-10.csv` | Git blob SHA1 `2eb1befad4869b1b824d9158df4e0f273fd86097` | GPL-2.0 | 是 | 禁止 | 未确认 |
 | `mnist-idx-test-images` | dataset | `benchmarks/datasets/mnist/t10k-images-idx3-ubyte.gz`，下载自 CVDF 镜像 | SHA256 `8d422c7b0a1c1c79245a5bcf07fe86e33eeafee792b84584aec276f5a2dbc4e6` | 未确认 | 否 | 禁止 | 未确认 |
 | `mnist-idx-test-labels` | dataset | `benchmarks/datasets/mnist/t10k-labels-idx1-ubyte.gz`，下载自 CVDF 镜像 | SHA256 `f7ae60f92e00ec6debd23a6088c31dbd2371eca3ffa0defaefb259924204aec6` | 未确认 | 否 | 禁止 | 未确认 |
 
@@ -89,8 +89,8 @@
 
 ## 6. 再分发边界与发布门禁
 
-- 允许：仓库代码、MIT 的 `examples/mnist.onnx`、按要求保留许可的 10 行子集。
-- 禁止：YOLOv8n 权重、`bus.jpg`、MNIST IDX 数据进入 Git、发布 tarball、Docker 镜像或站点下载包。
+- 允许：仓库代码、MIT 的 `examples/mnist.onnx`。
+- 禁止：YOLOv8n 权重、`bus.jpg`、GPL-2.0 的 10 行 MNIST 子集、MNIST IDX 数据进入发布 tarball、Docker 镜像或站点下载包。
 - 若未来必须随产物分发 AGPL 资产：先完成 AGPL 合规评估、源码提供方案与商业授权确认，再由维护者批准。
 
 ## 7. 持续核查流程
@@ -106,5 +106,5 @@
 - [ ] `third_party/asset-manifest.json` 与下载脚本、本文档三方一致。
 - [ ] `git status` 无新增模型/照片/数据集二进制。
 - [ ] `NOTICE`、`third_party/*/LICENSE` 完整保留。
-- [ ] 发布产物中不含 AGPL-3.0 权重与 `bus.jpg`。
+- [ ] 发布产物中不含 AGPL-3.0 权重、`bus.jpg` 与 GPL-2.0 的 10 行子集。
 - [ ] 商用场景已单独取得权利方授权。

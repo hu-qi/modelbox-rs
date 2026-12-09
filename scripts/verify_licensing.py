@@ -20,9 +20,6 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = ROOT / "third_party" / "asset-manifest.json"
-LICENSING_DOC = ROOT / "docs" / "licensing.md"
-YOLO_FETCH_SCRIPT = ROOT / "scripts" / "fetch-yolov8n-demo.sh"
-MNIST_FETCH_SCRIPT = ROOT / "scripts" / "fetch-mnist-test.sh"
 
 REQUIRED_ASSET_FIELDS = (
     "id",
@@ -110,6 +107,16 @@ def is_ignored(root, relative_path):
     return completed.returncode == 0
 
 
+def is_copyleft_spdx(spdx_id):
+    if not isinstance(spdx_id, str) or not spdx_id:
+        return False
+    normalized = spdx_id.upper()
+    return any(
+        normalized == family or normalized.startswith(family + "-")
+        for family in COPYLEFT_FAMILIES
+    )
+
+
 def validate_manifest_structure(manifest):
     errors = []
     if not isinstance(manifest, dict):
@@ -169,12 +176,25 @@ def validate_manifest_structure(manifest):
             errors.append(
                 f"{label} commercial_use must be one of {', '.join(COMMERCIAL_STATES)}"
             )
-        if not isinstance(asset.get("tracked_in_git"), bool):
+        tracked = asset.get("tracked_in_git")
+        if not isinstance(tracked, bool):
             errors.append(f"{label} tracked_in_git must be a boolean")
 
         spdx = (license_info or {}).get("spdx_id", "")
-        if spdx in ("AGPL-3.0", "GPL-2.0") and asset.get("commercial_use") == "permitted":
+        copyleft = is_copyleft_spdx(spdx)
+        if copyleft and asset.get("commercial_use") == "permitted":
             errors.append(f"{label} copyleft asset {spdx} must not claim commercial_use=permitted")
+
+        if isinstance(redistribution, dict):
+            in_repo = redistribution.get("in_repo")
+            in_release = redistribution.get("in_release_artifacts")
+            if isinstance(tracked, bool) and isinstance(in_repo, bool) and in_repo != tracked:
+                errors.append(f"{label} redistribution.in_repo must match tracked_in_git")
+            if (copyleft or tracked is False) and in_release != "prohibited":
+                errors.append(
+                    f"{label} copyleft or download-only asset must set "
+                    "redistribution.in_release_artifacts=prohibited"
+                )
     return errors
 
 

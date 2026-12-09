@@ -52,6 +52,43 @@ class ManifestContractTest(unittest.TestCase):
         errors = verifier.validate_manifest_structure(manifest)
         self.assertTrue(any("must not claim commercial_use=permitted" in error for error in errors))
 
+    def test_copyleft_family_prefix_matches_or_later_and_only_variants(self):
+        for spdx in ("AGPL-3.0-only", "GPL-2.0-or-later", "LGPL-2.1-only", "MPL-2.0"):
+            self.assertTrue(verifier.is_copyleft_spdx(spdx), spdx)
+        for spdx in ("MIT", "Apache-2.0", "BSD-3-Clause", "unknown"):
+            self.assertFalse(verifier.is_copyleft_spdx(spdx), spdx)
+
+    def test_copyleft_only_variant_cannot_claim_commercial_permission(self):
+        manifest = real_manifest()
+        manifest["assets"][0]["license"]["spdx_id"] = "AGPL-3.0-only"
+        manifest["assets"][0]["commercial_use"] = "permitted"
+        errors = verifier.validate_manifest_structure(manifest)
+        self.assertTrue(any("copyleft asset AGPL-3.0-only" in error for error in errors))
+
+    def test_copyleft_asset_release_artifact_must_be_prohibited(self):
+        manifest = real_manifest()
+        manifest["assets"][0]["redistribution"]["in_release_artifacts"] = "permitted"
+        errors = verifier.validate_manifest_structure(manifest)
+        self.assertTrue(
+            any("must set redistribution.in_release_artifacts=prohibited" in error for error in errors)
+        )
+
+    def test_download_only_asset_release_artifact_must_be_prohibited(self):
+        manifest = real_manifest()
+        asset = next(asset for asset in manifest["assets"] if asset["id"] == "mnist-idx-test-images")
+        asset["license"]["spdx_id"] = "MIT"
+        asset["redistribution"]["in_release_artifacts"] = "permitted_with_notice"
+        errors = verifier.validate_manifest_structure(manifest)
+        self.assertTrue(
+            any("must set redistribution.in_release_artifacts=prohibited" in error for error in errors)
+        )
+
+    def test_in_repo_must_match_tracked_in_git(self):
+        manifest = real_manifest()
+        manifest["assets"][0]["redistribution"]["in_repo"] = True
+        errors = verifier.validate_manifest_structure(manifest)
+        self.assertTrue(any("redistribution.in_repo must match tracked_in_git" in error for error in errors))
+
     def test_unknown_checksum_algorithm_is_rejected(self):
         manifest = real_manifest()
         manifest["assets"][0]["checksum"]["algorithm"] = "md5"

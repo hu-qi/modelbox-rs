@@ -16,7 +16,7 @@
 | --- | --- |
 | `id` | 稳定资产标识（如 `yolov8n-onnx`） |
 | `kind` | `model` / `image` / `dataset` / `code-fixture` |
-| `local_path` | 仓库内路径；下载型资产为 `null` |
+| `local_path` | 仓库内目标路径；下载型资产为下载落地路径（位于 gitignore 目录） |
 | `download_url` | 上游 URL（下载型必填） |
 | `checksum` | `{algorithm, value}`；`sha256` 或 `git-blob-sha1` |
 | `license` | `{spdx_id, license_file, verified_at, verification_note}` |
@@ -29,7 +29,7 @@
 
 `scripts/verify_licensing.py` 依次执行：
 
-1. **schema**：manifest 为 JSON 对象；必填字段齐全；`assets` 非空且 id 唯一。
+1. **schema**：manifest 为 JSON 对象；必填字段齐全；`assets` 非空且 id 唯一；copyleft（SPDX 家族前缀匹配 AGPL/GPL/LGPL/MPL 及 `-only`/`-or-later` 变体）或下载型资产 `redistribution.in_release_artifacts` 必须为 `prohibited`，且 `redistribution.in_repo` 与 `tracked_in_git` 一致。
 2. **本地哈希**：`tracked_in_git=true` 的资产文件存在，且哈希匹配声明的 `sha256` 或 `git-blob-sha1`（git blob 计算方式与 `git hash-object` 一致）。
 3. **跟踪状态**：`tracked_in_git=false` 的下载型资产不得出现在 `git ls-files`；`benchmarks/datasets/` 必须被 gitignore 匹配。
 4. **脚本交叉校验**：从 `scripts/fetch-yolov8n-demo.sh` 解析 `MODEL_SHA256`、`IMAGE_GIT_BLOB`；从 `scripts/fetch-mnist-test.sh` 解析 IDX 压缩包 SHA256，与 manifest 对应项比较。
@@ -44,7 +44,7 @@
 | --- | --- | --- | --- |
 | 仓库代码（Apache-2.0） | 是 | 是 | 保留 LICENSE/NOTICE |
 | `examples/mnist.onnx`（MIT） | 是（既有） | 是 | 保留 `third_party/mnist/LICENSE` |
-| `benchmarks/fixtures/mnist-test-10.csv`（GPL-2.0） | 是（既有） | 谨慎 | 保留许可证与归属，与 Apache-2.0 代码隔离 |
+| `benchmarks/fixtures/mnist-test-10.csv`（GPL-2.0） | 是（既有） | **否** | copyleft 资产不随发布产物分发，保留许可证与归属 |
 | YOLOv8n 权重（AGPL-3.0） | **否** | **否** | 需与 Ultralytics 单独商用授权；发布方须履行 AGPL-3.0 |
 | `bus.jpg`（上游 AGPL-3.0，图片级待确认） | **否** | **否** | 需单独确认/授权 |
 | MNIST IDX 测试集（上游许可未确认） | **否** | **否** | CI 临时下载，不随产物分发 |
