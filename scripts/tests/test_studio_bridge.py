@@ -220,3 +220,37 @@ class StudioBridgeTests(TestCase):
             }})
             self.assertEqual(status, 400)
             mocked.assert_not_called()
+
+    def test_round_trip_reports_lossless_without_invoking_cli(self):
+        graph = {
+            "name": "hello",
+            "queue_capacity": 2,
+            "nodes": [
+                {"id": "source", "unit": "core.input"},
+                {"id": "prefix", "unit": "text.prefix", "config": {"prefix": "R: "}},
+                {"id": "result", "unit": "core.output"},
+            ],
+            "edges": [
+                {"from": "source.out", "to": "prefix.in"},
+                {"from": "prefix.out", "to": "result.in"},
+            ],
+        }
+        with patch.object(bridge, "cargo") as mocked:
+            status, body = bridge.invoke("round-trip", {"graph": graph})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["report"]["lossless"])
+        self.assertEqual(body["report"]["differences"], [])
+        self.assertEqual(body["graph"], graph)
+        self.assertEqual(body["diagnostics"]["scope"], "legacy_export_reimport_only")
+        mocked.assert_not_called()
+
+    def test_round_trip_rejects_non_object_and_unreviewed_graphs(self):
+        status, _ = bridge.invoke("round-trip", {"graph": []})
+        self.assertEqual(status, 400)
+        status, body = bridge.invoke("round-trip", {"graph": {
+            "name": "blocked",
+            "nodes": [{"id": "frames", "unit": "buffer.input"}],
+            "edges": [],
+        }})
+        self.assertEqual(status, 422)
+        self.assertIn("no reviewed legacy mapping", body["error"])

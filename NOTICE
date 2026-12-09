@@ -21,3 +21,9 @@ Labeled MNIST test CSV subset:
 - Upstream blob SHA: 2eb1befad4869b1b824d9158df4e0f273fd86097
 - Upstream repository license: GPL-2.0; the data is retained with its own license notice in third_party/mnist-test-10/LICENSE
 - Dataset provenance: 10 externally labeled MNIST test examples, not a statistically representative accuracy sample
+
+Third-party license verification:
+- Checklist and release compliance statement: docs/licensing.md
+- Machine-readable provenance manifest: third_party/asset-manifest.json
+- CI verifier: scripts/verify_licensing.py (manifest, fetch scripts and docs must agree)
+- Downloaded demo weights and photographs remain outside Git; AGPL-3.0 weights are not redistributed.

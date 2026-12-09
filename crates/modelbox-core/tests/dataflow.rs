@@ -226,7 +226,33 @@ fn cancellation_propagates_when_unit_fails() {
     replace_upper(&mut graph, "test.fail");
     let inputs = (0..500).map(|_| Value::Text("x".into())).collect();
     let error = Runtime::new(registry).run_many(&graph, inputs).unwrap_err();
-    assert!(error.to_string().contains("deliberate failure"));
+    assert!(
+        error.to_string().contains("deliberate failure"),
+        "expected the unit failure to win, got: {error}"
+    );
+}
+
+#[test]
+fn unit_failure_wins_over_downstream_disconnect_under_backpressure() {
+    // Regression for a race where the source could record
+    // "downstream ... disconnected unexpectedly" before the failing unit's
+    // error became visible to it. Every iteration must surface the unit
+    // failure with the failing node id.
+    let mut registry = FlowRegistry::default();
+    registry.register(Arc::new(FailingUnit)).unwrap();
+    let mut graph = graph(HELLO);
+    graph.queue_capacity = 1;
+    replace_upper(&mut graph, "test.fail");
+    let runtime = Runtime::new(registry);
+    let inputs: Vec<_> = (0..500).map(|_| Value::Text("x".into())).collect();
+    for turn in 0..20 {
+        let error = runtime.run_many(&graph, inputs.clone()).unwrap_err();
+        assert!(
+            error.to_string().contains("deliberate failure"),
+            "turn {turn}: expected the unit failure to win, got: {error}"
+        );
+        assert_eq!(error.node_id(), Some("upper"));
+    }
 }
 
 #[test]

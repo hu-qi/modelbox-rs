@@ -88,6 +88,19 @@ function App(){
   const spec=()=>toGraph(nodes,edges,name,capacity);
   function guardSaved(){if(configDirty){setStatus('当前节点配置有未应用修改，请先点击“应用节点配置”');return false;}return true;}
   function addUnit(d){let i=1;while(nodes.some(n=>n.id==='node'+i))i++;setNodes(ns=>[...ns,{id:'node'+i,type:'flowunit',position:{x:100+ns.length*25,y:100+ns.length*30},data:{unit:d.name,config:d.required_string_config_keys.length?Object.fromEntries(d.required_string_config_keys.map(k=>[k,''])):null}}]);}
+  async function roundTrip(){
+    if(!guardSaved())return;
+    setBusy(true);
+    try{
+      const response=await fetch('/api/round-trip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:spec()})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'round-trip failed');
+      const report=data.report;
+      setStatus(report.lossless
+        ? '导出再导入无损：'+report.node_count+' 节点 / '+report.edge_count+' 连线'
+        : '导出再导入存在差异：'+report.differences.length+' 项');
+    }catch(e){setStatus('导出再导入失败：'+e.message);}finally{setBusy(false);}
+  }
   async function execute(action){
     if(!guardSaved())return;
     setBusy(true);
@@ -146,7 +159,7 @@ function App(){
       </select></label>
       {inputMode==='typed'?<textarea aria-label="Typed Value JSON" rows={7} value={typedInput} onChange={e=>{setTypedInput(e.target.value);setLastRun(null);}}/>:<input value={input} onChange={e=>setInput(e.target.value)} aria-label="运行输入文本"/>}
       {inputMode==='typed'&&<p>Typed JSON 将由 Rust Value 反序列化校验；Studio 最多发送 192 KiB，且不支持旧版设备指针或 BufferList。</p>}
-      <button disabled={busy} onClick={()=>execute('validate')}>校验 Graph</button><button disabled={busy} onClick={()=>execute(inputMode==='typed'?'run-value':'run')}>执行 Graph</button>
+      <button disabled={busy} onClick={()=>execute('validate')}>校验 Graph</button><button disabled={busy} onClick={()=>execute(inputMode==='typed'?'run-value':'run')}>执行 Graph</button><button disabled={busy} onClick={roundTrip}>导出并再导入</button>
       <button disabled={busy||inputMode==='typed'} onClick={()=>execute('run-profile')}>分析节点耗时</button>
       <button disabled={busy||inputMode==='typed'} onClick={()=>execute('run-trace')}>查看逐帧轨迹</button>
       <button disabled={busy||inputMode==='typed'} onClick={()=>execute('run-transport')}>查看通道API计时</button>
