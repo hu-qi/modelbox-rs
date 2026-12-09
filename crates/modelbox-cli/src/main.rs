@@ -35,6 +35,7 @@ fn usage() -> &'static str {
   modelbox demo [TEXT ...]
   modelbox catalog --json
   modelbox validate <graph.json>
+  modelbox compatibility --json
   modelbox run <graph.json> <TEXT>
   modelbox run-value <graph.json> <typed-value.json>
   modelbox run-profile <graph.json> <TEXT>
@@ -152,6 +153,13 @@ fn execute() -> Result<(), FlowError> {
             }
             let catalog = modelbox_core::FlowRegistry::default().descriptors();
             println!("{}", serde_json::to_string_pretty(&catalog)?);
+        }
+        "compatibility" => {
+            if args.next().as_deref() != Some("--json") || args.next().is_some() {
+                return Err(FlowError::Execution(usage().to_owned()));
+            }
+            let manifest = modelbox_core::compatibility_manifest();
+            println!("{}", serde_json::to_string_pretty(&manifest)?);
         }
         "validate" => {
             let path = args
