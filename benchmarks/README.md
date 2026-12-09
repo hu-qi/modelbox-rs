@@ -244,3 +244,27 @@ Do **not** subtract this identity benchmark's mean from the 1.50 ms real-model g
 ### Ownership invariant for model-free transport
 
 The `bench-transport-yolov8` control also asserts **pointer identity** for the 4,915,200-byte tensor after both the three-node Graph pipeline and direct owned FlowUnit. Both input allocations are constructed **before** the timed windows, then the single-consumer route must preserve each buffer's backing allocation unchanged. The JSON fields `graph_tensor_buffer_reused` and `direct_tensor_buffer_reused` only report `true` after explicit checks pass; the CLI exits nonzero if a hidden copy is introduced. An additional Rust integration test checks the Graph output pointer directly. This invariant applies to the identity-flow path, **not** ONNX Runtime's private tensor marshaling or memory allocations.
+
+## Single-frame Graph path A/B (Issue #51, P0-04)
+
+Measured on a **Linux aarch64 cloud CI host, not a Mac mini**: Huawei Kunpeng-920 (4 vCPU visibility), Linux 5.10.0-182 hce2, `rustc 1.100.1`, Release profile, CPU pinned with `taskset -c 2`. The base commit is `f17a157`.
+
+```bash
+cargo build --release -p modelbox-core --example single_frame_ab
+taskset -c 2 ./target/release/examples/single_frame_ab 201 20
+```
+
+Both arms run the same compiled three-node empty-operator identity graph on the same 4,915,200-byte `[1,3,640,640]` f32 input, with input clones outside the timed windows and alternating pair order:
+
+- **A (before):** `Runtime::run_plan` — one worker thread per node plus bounded edge channels per call.
+- **B (after):** `Runtime::run_single_frame` — same plan, ports, type checks and terminal captures, executed on the calling thread with no per-run worker spawn or channels.
+
+| Run | A P50 | A P95 | B P50 | B P95 | Paired delta median | Pairs positive | Median speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0.1396 ms | 0.1847 ms | 0.0032 ms | 0.0072 ms | 0.1361 ms | 201/201 | 42.9× |
+| 2 | 0.1346 ms | 0.1727 ms | 0.0028 ms | 0.0059 ms | 0.1312 ms | 201/201 | 47.7× |
+| 3 | 0.1515 ms | 0.1978 ms | 0.0032 ms | 0.0079 ms | 0.1487 ms | 201/201 | 47.6× |
+
+Attribution controls in the same harness: an empty three-thread spawn/join is 0.054–0.078 ms P50 and two bounded channel creations are about 0.001 ms, so per-run worker spawn/join dominates the before arm. Full raw samples: [baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json](baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json).
+
+This is an empty-operator control, **not** model latency. It does not subtract from the 1.5037 ms Mac Graph/Direct model gap, cannot stand in for the missing Mac mini `bench-transport-yolov8` baseline (P0-01), and does not claim end-to-end detection improvement (P0-05). The opt-in entry leaves the default threaded pipeline unchanged; rollback is simply not calling it.

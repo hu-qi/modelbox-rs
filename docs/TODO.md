@@ -49,6 +49,7 @@
   - 根据 P0-01～03 才选择：Worker 复用、一次性单帧执行专用路径、Channels/Captures 复用、缓冲区复用，或先优化已有 8.63 ms 的 JPEG+Letterbox。
   - 任何 Graph 快速路径必须有**等价的输入/输出/错误/取消行为**，不能通过关闭类型验证、丢帧、取消超时检测或绕过 Graph 来虚报加速。
   - **验收**：PR 同时包含优化前后在相同 Mac mini 的 Release A/B 对照与回归；必须保留 MNIST 10,000 图、YOLO 5 框、Graph/Direct 数值一致性、fan-out/fan-in / cancellation / channel 测试。
+  - 进展（Issue #51）：已按实测选定「一次性单帧执行专用路径」，新增 opt-in `Runtime::run_single_frame` / `run_single`（默认路径不变，回滚=不调用）。同环境 Linux aarch64 Release A/B 已归档到 `benchmarks/baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json`（配对差值 201/201 全为正，median 0.131–0.149 ms → ~3 µs；空算子控制，非模型延迟）。**Mac mini A/B 与 P0-01 传输基线仍缺失**，故本项不勾选；Mac 复测归 P0-01/P0-05。
 
 - [ ] **P0-05｜补测端到端变化与模型加载开销**
   - 复跑 `bench-detect-yolov8 ... 30 5`，对照基线 28.9208 ms 总均值和各阶段耗时，观察优化是不是实际改善了文件到框的时间。
