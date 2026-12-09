@@ -1,0 +1,45 @@
+# YOLOv8n independent reference comparison
+
+- reference: `independent-python-onnxruntime-reference`
+- comparison target: `observed first-party numeric regression fixture; NOT independent object-detection ground truth or external inference oracle`
+- model SHA256: `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d`
+- image git blob: `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe`
+- tools: `{"numpy": "2.0.2", "onnxruntime": "1.19.2", "opencv": "5.1.0", "providers": ["CPUExecutionProvider"], "python": "3.9.9"}`
+
+## Verdict
+
+**PASS** (0 failed axes)
+
+## Checks
+
+| axis | observed | limit | verdict | note |
+| --- | --- | --- | --- | --- |
+| provenance.model_sha256 | 190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d | 190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d | pass | reference model hash must equal the model actually compared |
+| provenance.image_sha256 | c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63 | c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63 | pass |  |
+| provenance.image_git_blob | 40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe | 40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe | pass |  |
+| postprocess.confidence_threshold | 0.25 | 0.25 | pass |  |
+| postprocess.iou_threshold | 0.45 | 0.45 | pass |  |
+| letterbox.sample_padding_left | 80 | 80 | pass |  |
+| letterbox.sample_padding_top | 0 | 0 | pass |  |
+| letterbox.sample_width | 480 | 480 | pass |  |
+| letterbox.sample_height | 640 | 640 | pass |  |
+| letterbox.gain | 4.41516e-09 | 1e-06 | pass |  |
+| source_image_width | 810 | 810 | pass |  |
+| source_image_height | 1080 | 1080 | pass |  |
+| raw_output.present | not recorded | optional | pass | target record has no raw tensor metadata; statistics axis skipped |
+| detection_count | 5 | 5 | pass |  |
+| detections.unmatched_reference | 0 | 0 | pass | missing classes: [] |
+| detections.unmatched_other | 0 | 0 | pass | extra classes: [] |
+| detections.max_box_delta_px | 10.3862 | 12 | pass |  |
+| detections.max_confidence_delta | 0.00882423 | 0.02 | pass |  |
+| tensor_binaries.present | not supplied | optional | pass | raw tensor binaries not compared; statistics still checked |
+
+## Matched detections (source-image pixels)
+
+| class | ref conf | other conf | Δconf | Δbox px | ref candidate | other candidate |
+| --- | --- | --- | --- | --- | --- | --- |
+| person | 0.890601 | 0.895918 | 0.005316 | 3.856 | 8256 | 8256 |
+| person | 0.883133 | 0.882704 | 0.000429 | 0.262 | 8227 | 8227 |
+| person | 0.877812 | 0.873977 | 0.003835 | 0.464 | 8245 | 8245 |
+| bus | 0.842703 | 0.836672 | 0.006031 | 10.386 | 8169 | 8189 |
+| person | 0.434018 | 0.425194 | 0.008824 | 1.715 | 7445 | 7445 |

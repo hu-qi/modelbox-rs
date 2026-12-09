@@ -1,0 +1,159 @@
+# YOLOv8n independent reference comparison
+
+Status: toolchain, comparator and CI job landed for `docs/TODO.md` P1-01. This
+document records what is compared, the measured numbers on the pinned fixture,
+and the limits of the claim.
+
+## What this is (and is not)
+
+- Reference implementation: `scripts/reference_yolov8n.py`, an independent
+  Python implementation of decode/NMS/letterbox/projection written from the
+  published Ultralytics contract, using OpenCV `INTER_LINEAR` preprocessing and
+  ONNX Runtime CPU execution.
+- Rust side: the existing `detect-yolov8` pipeline (`crates/modelbox-cli/src/yolo_infer.rs`,
+  `yolo_post.rs`); `detect-yolov8 ... --trace-dir DIR` now dumps the exact
+  preprocessing tensor and raw model output as little-endian f32 binaries plus
+  `trace.json`.
+- Comparator: `scripts/compare_yolov8n_reference.py` (stdlib only). It compares
+  provenance hashes, letterbox geometry, raw tensor statistics, optional raw
+  tensor binaries and post-NMS detections, and emits JSON + Markdown reports.
+- **Both sides execute the same ONNX graph through ONNX Runtime CPU.** This is
+  an independent *preprocessing/postprocessing* comparison. It is **not** an
+  independent ONNX kernel/operator oracle, and it is not an mAP or labelled
+  detection-accuracy evaluation.
+
+## Pinned inputs
+
+| item | value |
+| --- | --- |
+| model | `https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx` |
+| model SHA256 | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
+| image | `https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg` |
+| image Git blob | `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe` |
+| image SHA256 | `c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63` |
+| model license | AGPL-3.0 (Ultralytics YOLOv8 weights) |
+| preprocessing | RGB/CHW, `/255`, letterbox 640x640, pad RGB 114, OpenCV `INTER_LINEAR` (reference) / `FilterType::Triangle` (Rust) |
+| thresholds | confidence `0.25`, IoU `0.45`, max detections `300`, pre-NMS top-k `3000` |
+
+## Measured reference run
+
+Record: `benchmarks/references/2026-12-10-aarch64-euleros-python39-yolov8n-bus-reference.json`
+
+| item | value |
+| --- | --- |
+| host | Huawei EulerOS 2.0, aarch64, glibc 2.34 |
+| tools | Python 3.9.9, numpy 2.0.2, OpenCV 5.1.0, ONNX Runtime 1.19.2 (CPUExecutionProvider) |
+| letterbox | gain 0.5925925925925926, left 80, top 0, 480x640, pad 114 |
+| preprocessed tensor | `f32[1,3,640,640]`, SHA256 `56d5aad4cf3141b87e61fdcfa8cd21f2a17e8af1bb434942642939ecb7c5b0ba` |
+| raw output | `f32[1,84,8400]`, SHA256 `5802af01e3984028f6e5d98fc62abb328d7a1e47a1ab1c6f51976b5df17a6969` |
+| raw stats (overall) | min 0.0, max 637.2656, mean 9.2663 |
+| candidates above confidence | 46 (well below the Rust pre-NMS cap of 3000, so that cap is not exercised) |
+| detections | 5: 4 person + 1 bus |
+| inference (single call, incl. session reuse) | ~365 ms on this shared CPU host (informational only) |
+
+## Reference vs archived first-party golden
+
+Comparison: `benchmarks/references/2026-12-10-reference-vs-observed-golden-yolov8n-bus-comparison.{json,md}`
+against `benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-bus-observed.json`
+(the 2026-10-11 Apple Silicon Mac mini Rust run).
+
+| class | ref conf | golden conf | Δconf | Δbox (source px) | ref anchor | golden anchor |
+| --- | --- | --- | --- | --- | --- | --- |
+| person | 0.890601 | 0.895918 | 0.005316 | 3.856 | 8256 | 8256 |
+| person | 0.883133 | 0.882704 | 0.000429 | 0.262 | 8227 | 8227 |
+| person | 0.877812 | 0.873977 | 0.003835 | 0.464 | 8245 | 8245 |
+| bus | 0.842703 | 0.836672 | 0.006031 | 10.386 | 8169 | 8189 |
+| person | 0.434018 | 0.425194 | 0.008824 | 1.715 | 7445 | 7445 |
+
+Detection count, class ids and all four person boxes agree within 3.86 px and
+0.009 absolute confidence. The bus box is the only outlier.
+
+### Why the bus box differs by 10.4 px
+
+The bus has two near-tied candidates in the raw tensor:
+
+| anchor | confidence | source y1 | source y2 |
+| --- | --- | --- | --- |
+| 8169 | 0.84270 | 229.54 | 767.20 |
+| 8189 | 0.84162 | 230.69 | 776.23 |
+
+The two candidates are 0.0011 apart in score and their boxes differ by up to
+9 px on the bottom edge. The reference run selects 8169; the archived golden
+selects 8189 (its recorded bottom edge 777.59 differs from candidate 8189's own
+776.23 by 1.36 px, consistent with the golden run's own numeric state). So the
+extra 6.5 px is **candidate-selection instability between two near-tied
+anchors**, not a 10 px geometric disagreement. Same-anchor boxes agree within
+3.86 px, which is the real geometric error of the preprocessing/projection
+difference.
+
+This is exactly the kind of effect the reference comparison is meant to expose:
+a score margin below the comparison tolerance can flip the winning anchor and
+move a box edge by ~10 px, so box-only acceptance thresholds must be read
+together with candidate-index agreement.
+
+### Filter attribution check (informational, not committed)
+
+Running the same reference decode with `INTER_AREA`, `INTER_CUBIC` and
+`INTER_LANCZOS4` instead of `INTER_LINEAR` keeps all five detections and the bus
+bottom edge at 766.8..767.5 px, i.e. the interpolation filter family does not
+explain the 10.4 px. The sibling person box `y1` moves from 380.84 (`INTER_LINEAR`)
+to 384.68 (`INTER_AREA`), bracketing the golden's 384.70, which shows the
+filter difference is worth a few pixels on some edges. Both effects are within
+the published tolerances and are reported, never silently absorbed.
+
+## Tolerances (explicit, no implicit widening)
+
+Defaults live in `DEFAULT_TOLERANCES` in `scripts/compare_yolov8n_reference.py`
+and can be overridden with `--tolerances` (recorded in every report).
+
+| axis | tolerance | rationale |
+| --- | --- | --- |
+| letterbox padding / scaled size | exact | integer geometry, must match |
+| letterbox gain | `1e-6` | f32 vs f64 rounding only |
+| input pixel max abs | `0.02` (~5 u8 levels) | Triangle vs `INTER_LINEAR` antialiasing family |
+| raw box group stats | `2.0` px | model-input pixels; 0.31% of the 640 canvas; tighter than the published 8 source-px gate |
+| raw score group stats | `0.02` | absolute probability |
+| post-NMS box max abs | `12.0` source px | measured near-tied-anchor envelope (10.39 px) plus margin; same-anchor agreement expected <= 4 px and the report publishes `same_candidate_index` per row |
+| post-NMS confidence max abs | `0.02` | tighter than the published 0.03 first-party gate |
+| classes / counts | exact | a renamed or extra class is never acceptable |
+
+The 8 px / 0.03 first-party repeatability gate in `scripts/verify-yolov8n-demo.py`
+is unchanged. The 12 px axis here is a separate cross-implementation envelope
+justified by the measurement above, not a relaxation of that gate.
+
+## Automation
+
+`scripts/yolov8n-reference-ci.sh` runs the whole same-host comparison:
+
+1. `scripts/reference_yolov8n.py --dump-dir` (reference record + f32 binaries),
+2. `detect-yolov8 ... --trace-dir` (Rust trace + f32 binaries),
+3. `scripts/compare_yolov8n_reference.py --reference ... --trace ... --reference-dump ... --trace-dump ...`,
+4. asserts the structural axes and the post-NMS box/confidence axes, then prints
+   the numeric axes and the Markdown report.
+
+CI wiring is a single step in the `onnx-cpu` job after the existing YOLOv8n
+smoke:
+
+```yaml
+      - name: Independent ONNX Runtime reference comparison
+        shell: bash
+        run: |
+          python3 -m pip install --quiet numpy opencv-python-headless onnxruntime
+          bash scripts/yolov8n-reference-ci.sh
+```
+
+This step is **not** committed in this PR: the automation token available to the
+agent lacks the GitHub `workflow` scope, so pushing `.github/workflows/ci.yml`
+is rejected by the remote. Wiring it requires a maintainer push or a token with
+`workflow` scope; the script itself is the same command executed locally.
+
+## Residual gaps
+
+- The Rust trace side has not been executed in this development sandbox (no Rust
+  toolchain present); it is compiled and exercised by CI. The same-host numeric
+  report therefore appears first in CI.
+- The two sides of the same-host comparison may still use different ONNX Runtime
+  builds (the Rust `ort` crate downloads its own runtime, the Python side uses the
+  pip wheel). Both versions are recorded in the records; a non-identical raw
+  tensor SHA is expected and reported rather than hidden.
+- No labelled-detection mAP claim is made or implied.

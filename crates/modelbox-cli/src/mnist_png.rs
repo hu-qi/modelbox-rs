@@ -128,5 +128,45 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("grayscale"));
+
+        let rgba = encoded_png(28, 28, png::ColorType::Rgba, &vec![0; 28 * 28 * 4]);
+        assert!(decode_mnist_png(Cursor::new(rgba))
+            .unwrap_err()
+            .to_string()
+            .contains("grayscale"));
+    }
+
+    #[test]
+    fn rejects_corrupt_and_truncated_png_without_panicking() {
+        assert!(decode_mnist_png(Cursor::new(Vec::new())).is_err());
+        assert!(decode_mnist_png(Cursor::new(b"not a png".to_vec())).is_err());
+
+        let valid = encoded_png(28, 28, png::ColorType::Grayscale, &vec![0; 28 * 28]);
+        for cut in [1, 8, valid.len() / 2] {
+            assert!(decode_mnist_png(Cursor::new(valid[..cut].to_vec())).is_err());
+        }
+    }
+
+    #[test]
+    fn normalizes_grayscale_extremes_and_preserves_shape() {
+        let zeros = decode_mnist_png(Cursor::new(encoded_png(
+            28,
+            28,
+            png::ColorType::Grayscale,
+            &vec![0; 28 * 28],
+        )))
+        .unwrap();
+        assert_eq!(zeros.shape(), &[1, 1, 28, 28]);
+        assert!(zeros.data().iter().all(|value| *value == 0.0));
+
+        let ones = decode_mnist_png(Cursor::new(encoded_png(
+            28,
+            28,
+            png::ColorType::Grayscale,
+            &vec![255; 28 * 28],
+        )))
+        .unwrap();
+        assert_eq!(ones.shape(), &[1, 1, 28, 28]);
+        assert!(ones.data().iter().all(|value| *value == 1.0));
     }
 }

@@ -26,6 +26,23 @@ impl OnnxCpuFlowUnit {
             .map_err(onnx_error)?
             .commit_from_file(path.as_ref())
             .map_err(onnx_error)?;
+        Self::from_session(session)
+    }
+
+    /// Builds the session from already-read ONNX model bytes.
+    ///
+    /// This exists so benchmarks can time disk I/O separately from ORT
+    /// Session construction. The resulting session has the same input/output
+    /// contract as [`OnnxCpuFlowUnit::load`].
+    pub fn load_from_memory(bytes: &[u8]) -> Result<Self> {
+        let session = Session::builder()
+            .map_err(onnx_error)?
+            .commit_from_memory(bytes)
+            .map_err(onnx_error)?;
+        Self::from_session(session)
+    }
+
+    fn from_session(session: Session) -> Result<Self> {
         if session.inputs().len() != 1 || session.outputs().len() != 1 {
             return Err(onnx_error("v0.2 requires exactly one input and one output"));
         }

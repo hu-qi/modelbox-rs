@@ -33,7 +33,19 @@ The editor starts with the real executable `examples/hello.json` graph topology 
 - Browser-side validation is a usability hint; Rust Runtime compile remains authoritative.
 - Node configuration schema discovery is incomplete; incorrect configuration may be rejected by Rust at validation time.
 
-**Current limitations:** text-based `modelbox run` input only, no ONNX graph model uploading or video source, no legacy ModelBox DOT/TOML migration, no realtime tracing, no remote execution, no graph runtime daemon, no published/hosted Studio. Initial editor needs end-to-end browser QA beyond CI build.
+- **导出并再导入** invokes `POST /api/round-trip`: the native GraphSpec is
+  rendered as legacy TOML/DOT and re-imported, and the panel reports whether
+  name, `queue_capacity`, node configs and edges survived losslessly.
+- Legacy `.dot`/`.toml`/`.conf` files import through the reviewed CPU-text
+  subset; unsupported video/detection graphs (for example upstream
+  `car_detection`) return an explicit per-node blocker report instead of
+  replacing the canvas.
+
+**Current limitations:** no ONNX graph model uploading, no video decode/encode
+or detection inference inside the Graph, no remote execution, no graph runtime
+daemon, no published/hosted Studio. The surrogate video frame pipeline only
+exercises `buffer.input → buffer.identity → buffer.output` transport. Initial
+editor needs end-to-end browser QA beyond CI build.
 
 ## Security
 

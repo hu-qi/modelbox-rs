@@ -8,7 +8,7 @@ use image::{imageops::FilterType, RgbImage};
 use modelbox_core::{FlowError, GraphSpec, OnnxCpuFlowUnit, Runtime, TensorF32, Value};
 use serde_json::json;
 
-use crate::yolo_post;
+use crate::{yolo_post, yolo_trace};
 
 const SIDE: u32 = 640;
 const PIXELS: usize = (SIDE as usize) * (SIDE as usize);
@@ -158,6 +158,15 @@ pub(crate) fn project_xyxy(coords: [f32; 4], geometry: Letterbox) -> [f32; 4] {
 }
 
 pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
+    let mut args = args;
+    let mut trace_dir = None;
+    if let Some(position) = args.iter().position(|value| value == "--trace-dir") {
+        if position + 1 >= args.len() {
+            return Err(invalid("--trace-dir requires a directory argument"));
+        }
+        trace_dir = Some(args.remove(position + 1));
+        args.remove(position);
+    }
     if !(2..=4).contains(&args.len()) {
         return Err(invalid(crate::usage()));
     }
@@ -174,6 +183,11 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
     let (model_path, image_path) = (&args[0], &args[1]);
     let raw_image = image::open(image_path).map_err(invalid)?;
     let (tensor, geometry) = letterbox(&raw_image.to_rgb8())?;
+    let trace_input = if trace_dir.is_some() {
+        Some(tensor.clone())
+    } else {
+        None
+    };
 
     let mut runtime = Runtime::default();
     runtime
@@ -194,6 +208,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
     }
     let detections = yolo_post::decode(output, SIDE as usize, SIDE as usize, confidence, iou, 300)?;
     let mut objects = Vec::new();
+    let mut traced = Vec::new();
     for detection in detections {
         let box_xyxy = project_xyxy(detection.xyxy, geometry);
         if box_xyxy[2] <= box_xyxy[0] || box_xyxy[3] <= box_xyxy[1] {
@@ -203,6 +218,14 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
             "class_id": detection.class_id,
             "class_name": COCO80[detection.class_id],
             "confidence": detection.confidence,
+            "xyxy": box_xyxy,
+            "candidate_index": detection.anchor
+        }));
+        traced.push(json!({
+            "class_id": detection.class_id,
+            "class_name": COCO80[detection.class_id],
+            "confidence": detection.confidence,
+            "xyxy_model": detection.xyxy,
             "xyxy": box_xyxy,
             "candidate_index": detection.anchor
         }));
@@ -234,6 +257,54 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
             "warning": "Trained weights may be AGPL-3.0; verify your model's license. Triangle RGB interpolation differs slightly from OpenCV/Ultralytics. This demo is not a labeled mAP or independent numerical-accuracy evaluation."
         }))?
     );
+    if let (Some(dir), Some(input_tensor)) = (trace_dir, trace_input) {
+        let metadata = json!({
+            "schema_version": 1,
+            "kind": "rust-detect-yolov8-trace",
+            "model_path": model_path,
+            "image_path": image_path,
+            "source_image_width": geometry.source_width,
+            "source_image_height": geometry.source_height,
+            "model_input_shape": input_tensor.shape(),
+            "model_output_shape": output.shape(),
+            "letterbox": {
+                "gain": geometry.gain,
+                "left": geometry.pad_left,
+                "top": geometry.pad_top,
+                "scaled_width": geometry.scaled_width,
+                "scaled_height": geometry.scaled_height,
+                "padding_rgb": [114,114,114],
+                "resize_filter": "triangle_approximation_of_cv2_linear"
+            },
+            "preprocess": {
+                "input_shape": input_tensor.shape(),
+                "color_order": "RGB",
+                "scale": 1.0 / 255.0,
+                "resize": "image::FilterType::Triangle",
+                "padding_rgb": [114,114,114]
+            },
+            "postprocess": {
+                "confidence_threshold": confidence,
+                "iou_threshold": iou,
+                "max_detections": 300,
+                "class_aware_nms": true,
+                "pre_nms_top_k": 3000
+            },
+            "input_tensor": {
+                "shape": input_tensor.shape(),
+                "dtype": "f32_le",
+                "count": input_tensor.data().len()
+            },
+            "raw_output": {
+                "shape": output.shape(),
+                "dtype": "f32_le",
+                "count": output.data().len()
+            },
+            "detections": traced,
+            "detection_count": traced.len()
+        });
+        yolo_trace::write(&dir, &input_tensor, output, metadata)?;
+    }
     Ok(())
 }
 
@@ -241,7 +312,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
 mod tests {
     use image::{Rgb, RgbImage};
 
-    use super::{letterbox, project_xyxy, Letterbox};
+    use super::{letterbox, project_xyxy, Letterbox, PIXELS, SIDE};
 
     #[test]
     fn preprocesses_rgb_channels_with_letterbox_padding() {
@@ -278,5 +349,88 @@ mod tests {
             project_xyxy([0.0, 0.0, 640.0, 640.0], g),
             [0.0, 0.0, 320.0, 160.0]
         );
+        assert_eq!(
+            project_xyxy([-50.0, -50.0, 900.0, 900.0], g),
+            [0.0, 0.0, 320.0, 160.0]
+        );
+    }
+
+    #[test]
+    fn letterbox_handles_non_square_odd_and_extreme_aspects() {
+        let (_, wide) = letterbox(&RgbImage::new(3, 1)).unwrap();
+        assert_eq!((wide.scaled_width, wide.scaled_height), (640, 213));
+        assert_eq!((wide.pad_left, wide.pad_top), (0, 213));
+
+        let (_, tall) = letterbox(&RgbImage::new(1, 3)).unwrap();
+        assert_eq!((tall.scaled_width, tall.scaled_height), (213, 640));
+        assert_eq!((tall.pad_left, tall.pad_top), (213, 0));
+
+        let (_, extreme_wide) = letterbox(&RgbImage::new(1000, 2)).unwrap();
+        assert_eq!(
+            (extreme_wide.scaled_width, extreme_wide.scaled_height),
+            (640, 1)
+        );
+        assert_eq!((extreme_wide.pad_left, extreme_wide.pad_top), (0, 319));
+
+        let (_, extreme_tall) = letterbox(&RgbImage::new(2, 1000)).unwrap();
+        assert_eq!(
+            (extreme_tall.scaled_width, extreme_tall.scaled_height),
+            (1, 640)
+        );
+        assert_eq!((extreme_tall.pad_left, extreme_tall.pad_top), (319, 0));
+    }
+
+    #[test]
+    fn letterbox_odd_padding_floors_left_and_top() {
+        // 640 - 213 = 427 is odd: left/top use floor(427/2)=213, so the
+        // right/bottom padding is one pixel larger, matching round(dw-0.1).
+        let (tensor, geometry) = letterbox(&RgbImage::new(1, 3)).unwrap();
+        assert_eq!(geometry.pad_left, 213);
+        assert_eq!(geometry.pad_top, 0);
+        let padding = 114.0 / 255.0;
+        assert_eq!(tensor.data()[213 * 640 + 212], padding);
+        assert_eq!(tensor.data()[213 * 640 + 213], 0.0);
+    }
+
+    #[test]
+    fn letterbox_preserves_rgb_channel_order() {
+        let mut img = RgbImage::new(1, 1);
+        img.put_pixel(0, 0, Rgb([200, 10, 30]));
+        let (tensor, geometry) = letterbox(&img).unwrap();
+        assert_eq!((geometry.pad_left, geometry.pad_top), (0, 0));
+        assert_eq!(tensor.data()[0], 200.0 / 255.0);
+        assert_eq!(tensor.data()[PIXELS], 10.0 / 255.0);
+        assert_eq!(tensor.data()[2 * PIXELS], 30.0 / 255.0);
+    }
+
+    #[test]
+    fn letterbox_downscales_high_resolution_into_canvas() {
+        let (tensor, geometry) = letterbox(&RgbImage::new(1920, 1080)).unwrap();
+        assert_eq!(tensor.shape(), &[1, 3, 640, 640]);
+        assert_eq!((geometry.scaled_width, geometry.scaled_height), (640, 360));
+        assert_eq!(geometry.pad_left, 0);
+        assert_eq!(geometry.pad_top, 140);
+        assert!(geometry.scaled_width <= SIDE && geometry.scaled_height <= SIDE);
+    }
+
+    #[test]
+    fn letterbox_rejects_zero_and_oversized_dimensions() {
+        assert!(letterbox(&RgbImage::new(0, 8)).is_err());
+        assert!(letterbox(&RgbImage::new(8, 0)).is_err());
+        assert!(letterbox(&RgbImage::new(8193, 1)).is_err());
+        assert!(letterbox(&RgbImage::new(1, 8193)).is_err());
+    }
+
+    #[test]
+    fn run_rejects_corrupt_image_files_without_panicking() {
+        let path =
+            std::env::temp_dir().join(format!("modelbox-corrupt-image-{}.jpg", std::process::id()));
+        std::fs::write(&path, b"not an image at all").unwrap();
+        let result = super::run(vec![
+            "missing.onnx".to_owned(),
+            path.to_string_lossy().into_owned(),
+        ]);
+        std::fs::remove_file(&path).ok();
+        assert!(result.is_err());
     }
 }

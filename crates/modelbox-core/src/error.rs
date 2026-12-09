@@ -5,7 +5,13 @@ pub enum FlowError {
     InvalidGraph(String),
     UnknownUnit(String),
     Execution(String),
-    NodeExecution { node_id: String, message: String },
+    NodeExecution {
+        node_id: String,
+        message: String,
+    },
+    /// Streaming session lifecycle, bounded-queue backpressure and timeout
+    /// failures. Never used for graph validation or FlowUnit execution errors.
+    Stream(String),
     Io(std::io::Error),
     Json(serde_json::Error),
 }
@@ -28,6 +34,7 @@ impl fmt::Display for FlowError {
             Self::NodeExecution { node_id, message } => {
                 write!(f, "execution error at node {node_id}: {message}")
             }
+            Self::Stream(message) => write!(f, "stream error: {message}"),
             Self::Io(error) => write!(f, "I/O error: {error}"),
             Self::Json(error) => write!(f, "JSON error: {error}"),
         }

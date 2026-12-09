@@ -257,3 +257,90 @@ Do **not** subtract this identity benchmark's mean from the 1.50 ms real-model g
 ### Ownership invariant for model-free transport
 
 The `bench-transport-yolov8` control also asserts **pointer identity** for the 4,915,200-byte tensor after both the three-node Graph pipeline and direct owned FlowUnit. Both input allocations are constructed **before** the timed windows, then the single-consumer route must preserve each buffer's backing allocation unchanged. The JSON fields `graph_tensor_buffer_reused` and `direct_tensor_buffer_reused` only report `true` after explicit checks pass; the CLI exits nonzero if a hidden copy is introduced. An additional Rust integration test checks the Graph output pointer directly. This invariant applies to the identity-flow path, **not** ONNX Runtime's private tensor marshaling or memory allocations.
+
+## Cold start split: disk read / ORT Session / Graph compile (Issue #52)
+
+The warmed `bench-detect-yolov8` statistics above deliberately **exclude** model initialization. `bench-detect-yolov8` now measures cold start **once**, before any warmup or timed iteration, and reports it in a separate `cold_start_ms` block so it is never mixed into single-image latency:
+
+```bash
+cargo run --release -p modelbox-cli --features onnx -- \
+  bench-detect-yolov8 benchmarks/datasets/detection/yolov8n.onnx \
+  benchmarks/datasets/detection/bus.jpg 30 5 > yolo-stages.json
+```
+
+`cold_start_ms` contains three sequential, separately reported components:
+
+1. `model_disk_read_ms` — `std::fs::read` of the model file.
+2. `onnx_session_create_ms` — building the ORT Session from the in-memory bytes (`OnnxCpuFlowUnit::load_from_memory`, i.e. `commit_from_memory`). ORT graph optimization/initializer handling happens inside this bucket.
+3. `graph_compile_ms` — `Runtime` construction, FlowUnit registration and `Runtime::compile` of the three-node `GraphSpec`.
+
+`total_cold_start_ms` is the wall time across the three contiguous components, so `disk + session + compile == total`. The surrounding flags `cold_start_reported_separately: true`, `cold_start_measured_once: true` and `cold_start_before_warmup: true` state the measurement contract explicitly. Do **not** add these values to the warmed `latency_ms` stages.
+
+Limitations:
+
+- Cold start is measured once per process. Repeated invocations on the same machine usually read the model from the OS page cache; for a cold-cache observation, purge it externally (for example `sudo purge` on macOS) before each invocation and say so in the recorded environment notes.
+- ORT-level graph optimization is inside `onnx_session_create_ms`, not `graph_compile_ms`.
+- The existing `onnx_session_and_graph_compile_excluded: true` still describes the warmed latency stages; cold start is the separate block above.
+- `estimated_sequential_images_per_second_from_mean` is a sequential reciprocal-of-mean estimate, **not** a measured video frame rate.
+
+### Comparing a fresh stage benchmark with the baseline
+
+```bash
+cargo run --release -p modelbox-cli --features onnx -- \
+  bench-detect-yolov8 benchmarks/datasets/detection/yolov8n.onnx \
+  benchmarks/datasets/detection/bus.jpg 30 5 > yolo-rerun-release.json
+
+python3 scripts/compare-yolov8-baseline.py \
+  --baseline benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-release-stages.json \
+  --rerun yolo-rerun-release.json
+```
+
+The comparison script refuses mismatched `model_shape`, `output_shape`, `thresholds` or stage sets, prints per-stage mean/p50/p95 deltas, and derives an `end_to_end` verdict (`improved` / `regressed` / `within_noise`) using a default ±5% mean tolerance. It never adds cold start to warmed stages, and the JSON result always carries `is_measured_video_fps: false`. Use `--json-out` to archive the structured comparison.
+
+Comparison is only meaningful on the same Mac hardware, Release profile, power/thermal state and identical model/image hashes. No new Mac Release data is committed with Issue #52: there is no Mac hardware in this workflow. The commands above are the reproducible procedure for the maintainer to supply values; the ONNX CPU CI test also checks that a memory-built Session matches a file-built Session numerically. Do not fabricate missing hardware fields or claim an improvement before the measured output exists.
+
+## Single-frame Graph path A/B (Issue #51, P0-04)
+
+Measured on a **Linux aarch64 cloud CI host, not a Mac mini**: Huawei Kunpeng-920 (4 vCPU visibility), Linux 5.10.0-182 hce2, `rustc 1.100.1`, Release profile, CPU pinned with `taskset -c 2`. The base commit is `f17a157`.
+
+```bash
+cargo build --release -p modelbox-core --example single_frame_ab
+taskset -c 2 ./target/release/examples/single_frame_ab 201 20
+```
+
+Both arms run the same compiled three-node empty-operator identity graph on the same 4,915,200-byte `[1,3,640,640]` f32 input, with input clones outside the timed windows and alternating pair order:
+
+- **A (before):** `Runtime::run_plan` — one worker thread per node plus bounded edge channels per call.
+- **B (after):** `Runtime::run_single_frame` — same plan, ports, type checks and terminal captures, executed on the calling thread with no per-run worker spawn or channels.
+
+| Run | A P50 | A P95 | B P50 | B P95 | Paired delta median | Pairs positive | Median speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0.1396 ms | 0.1847 ms | 0.0032 ms | 0.0072 ms | 0.1361 ms | 201/201 | 42.9× |
+| 2 | 0.1346 ms | 0.1727 ms | 0.0028 ms | 0.0059 ms | 0.1312 ms | 201/201 | 47.7× |
+| 3 | 0.1515 ms | 0.1978 ms | 0.0032 ms | 0.0079 ms | 0.1487 ms | 201/201 | 47.6× |
+
+Attribution controls in the same harness: an empty three-thread spawn/join is 0.054–0.078 ms P50 and two bounded channel creations are about 0.001 ms, so per-run worker spawn/join dominates the before arm. Full raw samples: [baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json](baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json).
+
+This is an empty-operator control, **not** model latency. It does not subtract from the 1.5037 ms Mac Graph/Direct model gap, cannot stand in for the missing Mac mini `bench-transport-yolov8` baseline (P0-01), and does not claim end-to-end detection improvement (P0-05). The opt-in entry leaves the default threaded pipeline unchanged; rollback is simply not calling it.
+
+### P0-01 Mac Release capture and archive gate
+
+No Mac Release model-free transport baseline is committed yet; the platform that produces it must be the maintainer's own Apple Silicon Mac mini. The reproducible capture path is:
+
+```bash
+bash scripts/fetch-yolov8n-demo.sh
+python3 scripts/capture-yolov8-transport-macos.py --environment "idle, AC power"
+```
+
+The wrapper refuses to run on non-Apple-Silicon hosts, executes the real `bench-transport-yolov8 ... 21 5` command, rejects reports that violate the P0-01 acceptance contract (`profile=release`, `input_tensor_bytes=4915200`, `measured_pairs=21`, `warmup_pairs=5`, `onnx_model_loaded=false`, exact output equality, both buffer-reuse flags, consistent percentile ordering), records the observed machine architecture, macOS version, CPU brand string, `rustc -Vv`, git commit and dirty state, and user-reported power/load state, then writes `benchmarks/baselines/<date>-macos-arm64-yolov8n-owned-transport-release.json`. It never overwrites an existing archive and never fabricates missing provenance: a probe that fails is recorded as `null` and blocks the archive.
+
+An archived baseline can be re-validated without a Mac:
+
+```bash
+python3 scripts/capture-yolov8-transport-macos.py --verify-only \
+  benchmarks/baselines/<date>-macos-arm64-yolov8n-owned-transport-release.json
+```
+
+The archive must carry a real, observed value for `machine` (`arm64`), `macos_version`, `cpu_brand`, `rustc -Vv` and `git_commit`, plus a boolean `git_dirty`; a probe that could not run is recorded as `null` and makes `--verify-only` fail instead of passing a half-filled archive. All capture failures (non-Apple-Silicon host, benchmark error/timeout, invalid report, missing provenance, existing output file) exit `1`, the same status `--verify-only` uses for an invalid archive.
+
+The validator's unit tests gate the capture/report contract in CI. The archive is evidence of one observed local run, not a statistical A/B estimate, and its mean must not be subtracted from the 1.5037 ms real-model Graph-vs-direct gap to claim pure scheduler overhead.
