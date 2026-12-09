@@ -34,6 +34,7 @@ REQUIRED_ASSET_FIELDS = (
 REQUIRED_LICENSE_FIELDS = ("spdx_id", "license_file", "verified_at", "verification_note")
 CHECKSUM_ALGORITHMS = ("sha256", "git-blob-sha1")
 COMMERCIAL_STATES = ("permitted", "requires_license", "unknown")
+RELEASE_ARTIFACT_STATES = ("prohibited", "permitted_with_notice")
 COPYLEFT_FAMILIES = ("AGPL", "GPL", "LGPL", "MPL")
 DOC_REQUIRED_MARKERS = (
     "not a commercial license",
@@ -171,6 +172,16 @@ def validate_manifest_structure(manifest):
             for field in ("in_repo", "in_release_artifacts"):
                 if field not in redistribution:
                     errors.append(f"{label} redistribution missing field {field}")
+            if "in_repo" in redistribution and not isinstance(redistribution.get("in_repo"), bool):
+                errors.append(f"{label} redistribution.in_repo must be a boolean")
+            if (
+                "in_release_artifacts" in redistribution
+                and redistribution.get("in_release_artifacts") not in RELEASE_ARTIFACT_STATES
+            ):
+                errors.append(
+                    f"{label} redistribution.in_release_artifacts must be one of "
+                    f"{', '.join(RELEASE_ARTIFACT_STATES)}"
+                )
 
         if asset.get("commercial_use") not in COMMERCIAL_STATES:
             errors.append(

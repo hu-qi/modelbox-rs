@@ -21,7 +21,7 @@
 - [x] `docs/licensing.md` 覆盖：模型、图片、MNIST ONNX、MNIST 子集、MNIST IDX、依赖、再分发边界、AGPL-3.0 义务、复核流程。
 - [x] `third_party/asset-manifest.json` 每条资产含 id/kind/checksum/license/tracked_in_git/redistribution/commercial_use。
 - [x] manifest、下载脚本常量、文档三者一致。
-- [x] copyleft 与下载型资产的 `redistribution.in_release_artifacts` 均为 `prohibited`，`in_repo` 与 `tracked_in_git` 一致。
+- [x] `redistribution.in_repo` 必为布尔且与 `tracked_in_git` 一致，`redistribution.in_release_artifacts` 必为枚举（`prohibited`/`permitted_with_notice`），copyleft 与下载型资产的该字段均为 `prohibited`。
 - [x] `git status` 无新增模型/照片二进制。
 - [x] 合规门禁由现有 unittest discovery 自动执行，无需新增 workflow 步骤。
 

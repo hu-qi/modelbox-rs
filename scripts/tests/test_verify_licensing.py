@@ -89,6 +89,20 @@ class ManifestContractTest(unittest.TestCase):
         errors = verifier.validate_manifest_structure(manifest)
         self.assertTrue(any("redistribution.in_repo must match tracked_in_git" in error for error in errors))
 
+    def test_in_repo_must_be_boolean(self):
+        manifest = real_manifest()
+        manifest["assets"][2]["redistribution"]["in_repo"] = "yes"
+        errors = verifier.validate_manifest_structure(manifest)
+        self.assertTrue(any("redistribution.in_repo must be a boolean" in error for error in errors))
+
+    def test_in_release_artifacts_must_be_enum(self):
+        manifest = real_manifest()
+        manifest["assets"][2]["redistribution"]["in_release_artifacts"] = "banana"
+        errors = verifier.validate_manifest_structure(manifest)
+        self.assertTrue(
+            any("redistribution.in_release_artifacts must be one of" in error for error in errors)
+        )
+
     def test_unknown_checksum_algorithm_is_rejected(self):
         manifest = real_manifest()
         manifest["assets"][0]["checksum"]["algorithm"] = "md5"

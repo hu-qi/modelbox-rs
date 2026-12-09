@@ -29,7 +29,7 @@
 
 `scripts/verify_licensing.py` 依次执行：
 
-1. **schema**：manifest 为 JSON 对象；必填字段齐全；`assets` 非空且 id 唯一；copyleft（SPDX 家族前缀匹配 AGPL/GPL/LGPL/MPL 及 `-only`/`-or-later` 变体）或下载型资产 `redistribution.in_release_artifacts` 必须为 `prohibited`，且 `redistribution.in_repo` 与 `tracked_in_git` 一致。
+1. **schema**：manifest 为 JSON 对象；必填字段齐全；`assets` 非空且 id 唯一；`redistribution.in_repo` 必为布尔且与 `tracked_in_git` 一致，`redistribution.in_release_artifacts` 必为枚举（`prohibited`/`permitted_with_notice`）；copyleft（SPDX 家族前缀匹配 AGPL/GPL/LGPL/MPL 及 `-only`/`-or-later` 变体）或下载型资产的 `redistribution.in_release_artifacts` 必须为 `prohibited`。
 2. **本地哈希**：`tracked_in_git=true` 的资产文件存在，且哈希匹配声明的 `sha256` 或 `git-blob-sha1`（git blob 计算方式与 `git hash-object` 一致）。
 3. **跟踪状态**：`tracked_in_git=false` 的下载型资产不得出现在 `git ls-files`；`benchmarks/datasets/` 必须被 gitignore 匹配。
 4. **脚本交叉校验**：从 `scripts/fetch-yolov8n-demo.sh` 解析 `MODEL_SHA256`、`IMAGE_GIT_BLOB`；从 `scripts/fetch-mnist-test.sh` 解析 IDX 压缩包 SHA256，与 manifest 对应项比较。
