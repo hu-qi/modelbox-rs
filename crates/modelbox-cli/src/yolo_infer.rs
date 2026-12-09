@@ -241,7 +241,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
 mod tests {
     use image::{Rgb, RgbImage};
 
-    use super::{letterbox, project_xyxy, Letterbox};
+    use super::{letterbox, project_xyxy, Letterbox, PIXELS, SIDE};
 
     #[test]
     fn preprocesses_rgb_channels_with_letterbox_padding() {
@@ -278,5 +278,88 @@ mod tests {
             project_xyxy([0.0, 0.0, 640.0, 640.0], g),
             [0.0, 0.0, 320.0, 160.0]
         );
+        assert_eq!(
+            project_xyxy([-50.0, -50.0, 900.0, 900.0], g),
+            [0.0, 0.0, 320.0, 160.0]
+        );
+    }
+
+    #[test]
+    fn letterbox_handles_non_square_odd_and_extreme_aspects() {
+        let (_, wide) = letterbox(&RgbImage::new(3, 1)).unwrap();
+        assert_eq!((wide.scaled_width, wide.scaled_height), (640, 213));
+        assert_eq!((wide.pad_left, wide.pad_top), (0, 213));
+
+        let (_, tall) = letterbox(&RgbImage::new(1, 3)).unwrap();
+        assert_eq!((tall.scaled_width, tall.scaled_height), (213, 640));
+        assert_eq!((tall.pad_left, tall.pad_top), (213, 0));
+
+        let (_, extreme_wide) = letterbox(&RgbImage::new(1000, 2)).unwrap();
+        assert_eq!(
+            (extreme_wide.scaled_width, extreme_wide.scaled_height),
+            (640, 1)
+        );
+        assert_eq!((extreme_wide.pad_left, extreme_wide.pad_top), (0, 319));
+
+        let (_, extreme_tall) = letterbox(&RgbImage::new(2, 1000)).unwrap();
+        assert_eq!(
+            (extreme_tall.scaled_width, extreme_tall.scaled_height),
+            (1, 640)
+        );
+        assert_eq!((extreme_tall.pad_left, extreme_tall.pad_top), (319, 0));
+    }
+
+    #[test]
+    fn letterbox_odd_padding_floors_left_and_top() {
+        // 640 - 213 = 427 is odd: left/top use floor(427/2)=213, so the
+        // right/bottom padding is one pixel larger, matching round(dw-0.1).
+        let (tensor, geometry) = letterbox(&RgbImage::new(1, 3)).unwrap();
+        assert_eq!(geometry.pad_left, 213);
+        assert_eq!(geometry.pad_top, 0);
+        let padding = 114.0 / 255.0;
+        assert_eq!(tensor.data()[213 * 640 + 212], padding);
+        assert_eq!(tensor.data()[213 * 640 + 213], 0.0);
+    }
+
+    #[test]
+    fn letterbox_preserves_rgb_channel_order() {
+        let mut img = RgbImage::new(1, 1);
+        img.put_pixel(0, 0, Rgb([200, 10, 30]));
+        let (tensor, geometry) = letterbox(&img).unwrap();
+        assert_eq!((geometry.pad_left, geometry.pad_top), (0, 0));
+        assert_eq!(tensor.data()[0], 200.0 / 255.0);
+        assert_eq!(tensor.data()[PIXELS], 10.0 / 255.0);
+        assert_eq!(tensor.data()[2 * PIXELS], 30.0 / 255.0);
+    }
+
+    #[test]
+    fn letterbox_downscales_high_resolution_into_canvas() {
+        let (tensor, geometry) = letterbox(&RgbImage::new(1920, 1080)).unwrap();
+        assert_eq!(tensor.shape(), &[1, 3, 640, 640]);
+        assert_eq!((geometry.scaled_width, geometry.scaled_height), (640, 360));
+        assert_eq!(geometry.pad_left, 0);
+        assert_eq!(geometry.pad_top, 140);
+        assert!(geometry.scaled_width <= SIDE && geometry.scaled_height <= SIDE);
+    }
+
+    #[test]
+    fn letterbox_rejects_zero_and_oversized_dimensions() {
+        assert!(letterbox(&RgbImage::new(0, 8)).is_err());
+        assert!(letterbox(&RgbImage::new(8, 0)).is_err());
+        assert!(letterbox(&RgbImage::new(8193, 1)).is_err());
+        assert!(letterbox(&RgbImage::new(1, 8193)).is_err());
+    }
+
+    #[test]
+    fn run_rejects_corrupt_image_files_without_panicking() {
+        let path =
+            std::env::temp_dir().join(format!("modelbox-corrupt-image-{}.jpg", std::process::id()));
+        std::fs::write(&path, b"not an image at all").unwrap();
+        let result = super::run(vec![
+            "missing.onnx".to_owned(),
+            path.to_string_lossy().into_owned(),
+        ]);
+        std::fs::remove_file(&path).ok();
+        assert!(result.is_err());
     }
 }
