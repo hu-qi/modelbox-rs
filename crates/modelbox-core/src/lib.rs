@@ -7,6 +7,7 @@ mod cpu_buffer;
 mod error;
 mod flow_unit;
 mod graph;
+mod memstat;
 mod runtime;
 mod value;
 
@@ -19,6 +20,7 @@ pub use cpu_buffer::{BufferMetaValue, CpuBuffer};
 pub use error::FlowError;
 pub use flow_unit::{FlowRegistry, FlowUnit, FlowUnitDescriptor, PortDef, PortDescriptor};
 pub use graph::{EdgeSpec, ExecutionPlan, GraphSpec, NodeSpec};
+pub use memstat::{process_memory, ProcessMemory};
 pub use runtime::{
     EdgeChannelProfile, EdgeDeliveryEvent, EdgeTracedRun, NodeProfile, NodeTransportProfile,
     ProfiledRun, RunResult, Runtime, TraceEvent, TracedRun, TransportProfiledRun,
