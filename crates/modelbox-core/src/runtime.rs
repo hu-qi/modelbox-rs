@@ -20,6 +20,7 @@ pub struct RunResult {
 #[derive(Default)]
 pub struct Runtime {
     registry: FlowRegistry,
+    worker_pool: Option<WorkerPool>,
 }
 
 #[derive(Clone)]
@@ -437,14 +438,14 @@ struct Worker {
 }
 
 impl Worker {
-    fn execute(self) -> Result<()> {
+    fn execute(&mut self) -> Result<()> {
         let context = DispatchContext {
             captures: &self.captures,
             cancelled: self.cancelled.as_ref(),
             transport: self.transport.as_ref(),
             edge_store: self.edge_store.as_ref(),
         };
-        if let Some(values) = self.source_values {
+        if let Some(values) = self.source_values.take() {
             for (sequence, value) in values.into_iter().enumerate() {
                 if self.cancelled.load(Ordering::Acquire) {
                     break;
@@ -538,9 +539,132 @@ impl Worker {
     }
 }
 
+type WorkerJob = Box<dyn FnOnce() + Send + 'static>;
+
+/// Opt-in reusable OS threads for whole-run worker execution.
+///
+/// A job is one node's `Worker::execute` for a single run. The pool deliberately
+/// cannot preempt a running job: forcing cancellation of a blocked third-party
+/// FlowUnit is not possible in-process. Jobs are panic-isolated so one panicking
+/// node does not lose a pool thread.
+struct WorkerPool {
+    sender: Mutex<Option<Sender<WorkerJob>>>,
+    handles: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    capacity: usize,
+}
+
+impl WorkerPool {
+    fn new(capacity: usize) -> Self {
+        let (sender, receiver) = bounded::<WorkerJob>(capacity);
+        let mut handles = Vec::with_capacity(capacity);
+        for _ in 0..capacity {
+            let receiver = receiver.clone();
+            handles.push(std::thread::spawn(move || {
+                while let Ok(job) = receiver.recv() {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                }
+            }));
+        }
+        Self {
+            sender: Mutex::new(Some(sender)),
+            handles: Mutex::new(handles),
+            capacity,
+        }
+    }
+
+    fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Runs every job and blocks until all of them report completion.
+    /// Callers must pass at most `capacity` jobs: bounded-channel workers can
+    /// only finish when all peers of the run are scheduled concurrently.
+    fn run_jobs(&self, jobs: Vec<WorkerJob>) {
+        debug_assert!(jobs.len() <= self.capacity);
+        let count = jobs.len();
+        let (done, completed) = bounded::<()>(count.max(1));
+        {
+            let guard = self.sender.lock().expect("worker pool mutex poisoned");
+            let sender = guard.as_ref().expect("worker pool is not open");
+            for job in jobs {
+                let done = done.clone();
+                let wrapped: WorkerJob = Box::new(move || {
+                    // `Worker` jobs already convert panics into FlowError, but a
+                    // panic escaping the closure must still release the waiter.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                    let _ = done.send(());
+                });
+                sender
+                    .send(wrapped)
+                    .expect("worker pool channel closed unexpectedly");
+            }
+        }
+        drop(done);
+        for _ in 0..count {
+            completed
+                .recv()
+                .expect("worker pool completion channel closed unexpectedly");
+        }
+    }
+}
+
+impl Drop for WorkerPool {
+    fn drop(&mut self) {
+        drop(
+            self.sender
+                .lock()
+                .expect("worker pool mutex poisoned")
+                .take(),
+        );
+        let handles =
+            std::mem::take(&mut *self.handles.lock().expect("worker pool mutex poisoned"));
+        for handle in handles {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn run_workers_scoped(jobs: Vec<WorkerJob>, errors: &FirstError, cancelled: &Arc<AtomicBool>) {
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            handles.push(scope.spawn(job));
+        }
+        for handle in handles {
+            if handle.join().is_err() {
+                remember_error(
+                    errors,
+                    cancelled,
+                    FlowError::Execution("worker thread panicked".to_owned()),
+                );
+            }
+        }
+    });
+}
+
 impl Runtime {
     pub fn new(registry: FlowRegistry) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            worker_pool: None,
+        }
+    }
+
+    /// Opt-in reusable worker threads for repeated runs.
+    ///
+    /// With a pool, each run submits one job per graph node to the same OS
+    /// threads instead of spawning fresh scoped threads. The pool is used only
+    /// when `capacity >= plan.node_count()`; smaller capacities transparently
+    /// fall back to the scoped-thread path because a bounded pipeline needs all
+    /// of its nodes running concurrently to make progress. `capacity == 0`
+    /// disables pooling, which keeps the feature reversible.
+    ///
+    /// The pool never interrupts a running FlowUnit. A third-party unit that
+    /// blocks forever keeps its pool thread blocked; callers that need hard
+    /// isolation must run such units out of process.
+    pub fn with_worker_pool(mut self, capacity: usize) -> Self {
+        self.worker_pool = (capacity > 0).then(|| WorkerPool::new(capacity));
+        self
     }
 
     pub fn registry_mut(&mut self) -> &mut FlowRegistry {
@@ -739,58 +863,69 @@ impl Runtime {
             });
         }
 
-        std::thread::scope(|scope| {
-            let mut handles = Vec::with_capacity(plan.nodes.len());
-            let mut source_values = Some(values);
-            for (index, node) in plan.nodes.iter().enumerate() {
-                let inputs: Vec<_> = inbound[index]
-                    .iter_mut()
-                    .map(|receiver| receiver.take().expect("validated input is connected"))
-                    .collect();
-                let worker = Worker {
-                    node_id: node.id.clone(),
-                    unit: Arc::clone(&node.unit),
-                    config: node.config.clone(),
-                    inputs,
-                    outputs: std::mem::take(&mut outbound[index]),
-                    source_values: if index == plan.source {
-                        source_values.take()
-                    } else {
-                        None
-                    },
-                    captures: Arc::clone(&captures),
-                    cancelled: Arc::clone(&cancelled),
-                    profile: profile.clone(),
-                    trace: trace.clone(),
-                    transport: transport.clone(),
-                    edge_store: edge_store.clone(),
-                };
-                let failing_node_id = node.id.clone();
-                let worker_errors = Arc::clone(&errors);
-                let worker_cancelled = Arc::clone(&cancelled);
-                handles.push(scope.spawn(move || {
-                    if let Err(error) = worker.execute() {
-                        remember_error(
-                            &worker_errors,
-                            &worker_cancelled,
-                            FlowError::NodeExecution {
-                                node_id: failing_node_id,
-                                message: error.to_string(),
-                            },
-                        );
-                    }
-                }));
-            }
-            for handle in handles {
-                if handle.join().is_err() {
-                    remember_error(
-                        &errors,
-                        &cancelled,
+        let mut jobs: Vec<WorkerJob> = Vec::with_capacity(plan.nodes.len());
+        let mut source_values = Some(values);
+        for (index, node) in plan.nodes.iter().enumerate() {
+            let inputs: Vec<_> = inbound[index]
+                .iter_mut()
+                .map(|receiver| receiver.take().expect("validated input is connected"))
+                .collect();
+            let worker = Worker {
+                node_id: node.id.clone(),
+                unit: Arc::clone(&node.unit),
+                config: node.config.clone(),
+                inputs,
+                outputs: std::mem::take(&mut outbound[index]),
+                source_values: if index == plan.source {
+                    source_values.take()
+                } else {
+                    None
+                },
+                captures: Arc::clone(&captures),
+                cancelled: Arc::clone(&cancelled),
+                profile: profile.clone(),
+                trace: trace.clone(),
+                transport: transport.clone(),
+                edge_store: edge_store.clone(),
+            };
+            let failing_node_id = node.id.clone();
+            let worker_errors = Arc::clone(&errors);
+            let worker_cancelled = Arc::clone(&cancelled);
+            jobs.push(Box::new(move || {
+                // `execute` borrows the worker so receivers stay alive until the
+                // failure is stored: upstream then observes cancellation instead
+                // of racing us to the first disconnect error.
+                let mut worker = worker;
+                // Convert a panicking FlowUnit into a normal run failure on both
+                // the scoped and the pooled path instead of relying on join().
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.execute())) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => remember_error(
+                        &worker_errors,
+                        &worker_cancelled,
+                        FlowError::NodeExecution {
+                            node_id: failing_node_id,
+                            message: error.to_string(),
+                        },
+                    ),
+                    Err(_) => remember_error(
+                        &worker_errors,
+                        &worker_cancelled,
                         FlowError::Execution("worker thread panicked".to_owned()),
-                    );
+                    ),
                 }
+            }));
+        }
+
+        if let Some(pool) = &self.worker_pool {
+            if pool.capacity() >= jobs.len() {
+                pool.run_jobs(jobs);
+            } else {
+                run_workers_scoped(jobs, &errors, &cancelled);
             }
-        });
+        } else {
+            run_workers_scoped(jobs, &errors, &cancelled);
+        }
 
         if let Some(error) = errors.lock().expect("error mutex poisoned").take() {
             return Err(error);

@@ -82,7 +82,7 @@
 ## P2 — Runtime / FlowUnit 真正产品化
 
 - [ ] **P2-01｜流式 API**：从有限批次 `run_plan(Vec<Value>)` 进化为可持续 ingest、bounded ingress/egress、显式完成/关闭、frame ID、Backpressure 的流式接口。先补取消与停止生命周期用例。
-- [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
+- [x] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。`Runtime::with_worker_pool` 可选池化（默认关闭、可回滚，容量不足回退 scoped）；生命周期测试与长时间 soak 见 `crates/modelbox-core/tests/worker_lifecycle.rs` 和 `docs/worker-lifecycle.md`。
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：当前仅**一进一出、f32**；待扩展多输入/输出、动态 shape、其他 dtype、设备 Provider，所有扩展必须有模型和跨平台测试。不要先声称支持 SSD/Segmentation 等多输出模型。
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
 - [ ] **P2-05｜版本/兼容**：为原生 Graph JSON Schema、可选的 DOT/TOML 读取、FlowUnit Rust API、未来 C ABI 设计清楚的版本边界；**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力。
