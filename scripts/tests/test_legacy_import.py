@@ -179,6 +179,67 @@ class LegacyImportTests(unittest.TestCase):
         self.assertTrue(any("outputs ports mismatch" in msg for msg in failures))
         self.assertTrue(any("required string configuration differs" in msg for msg in failures))
 
+    def test_upstream_car_detection_normalizes_with_explicit_unsupported_report(self):
+        fixture = ROOT / "examples" / "legacy_modelbox_car_detection.toml"
+        graph, report = legacy.normalize_legacy(fixture.read_text(), fixture.name)
+        self.assertEqual(report["migration_status"], "blocked")
+        self.assertEqual(report["node_count"], 9)
+        self.assertEqual(report["edge_count"], 9)
+        self.assertEqual(graph["nodes"], [])
+        self.assertEqual(graph["edges"], [])
+        self.assertEqual(
+            report["unmapped_flowunits"],
+            sorted([
+                "car_detect", "normalize", "packed_planar_transpose", "resize",
+                "video_decoder", "video_demuxer", "video_encoder", "video_input",
+                "yolox_post",
+            ]),
+        )
+        self.assertEqual(len(report["unsupported_nodes"]), 9)
+        self.assertTrue(all(entry["code"] == "unmapped_flowunit" for entry in report["blockers"]))
+        for edge in report["normalized_edges"]:
+            self.assertEqual(edge["status"], "unsupported")
+            self.assertIsNone(edge["resolved"])
+        # No legacy name or configuration value is silently dropped or executed.
+        self.assertFalse(report["candidate_convertible"])
+        self.assertTrue(report["requires_runtime_validation"])
+
+    def test_native_graph_round_trip_is_lossless_for_reviewed_subset(self):
+        fixture = ROOT / "examples" / "legacy_modelbox_hello.toml"
+        graph, report = legacy.round_trip(fixture.read_text(), fixture.name)
+        self.assertTrue(report["lossless"])
+        self.assertEqual(report["differences"], [])
+        self.assertEqual(report["round_trip_scope"], "native-graphspec-to-legacy-and-back")
+        self.assertEqual(graph["nodes"][2]["config"]["prefix"], "ModelBox Rust says: ")
+        self.assertEqual(graph["queue_capacity"], 16)
+
+    def test_export_reimport_preserves_explicit_queue_capacity_and_config(self):
+        graph = {
+            "name": "queue_round_trip",
+            "queue_capacity": 3,
+            "nodes": [
+                {"id": "source", "unit": "core.input"},
+                {"id": "prefix", "unit": "text.prefix", "config": {"prefix": "R: "}},
+                {"id": "result", "unit": "core.output"},
+            ],
+            "edges": [
+                {"from": "source.out", "to": "prefix.in"},
+                {"from": "prefix.out", "to": "result.in"},
+            ],
+        }
+        imported, report = legacy.round_trip_graph(graph)
+        self.assertTrue(report["lossless"])
+        self.assertEqual(imported, graph)
+
+    def test_export_rejects_unreviewed_unit_instead_of_silent_downgrade(self):
+        graph = {
+            "name": "blocked_export",
+            "nodes": [{"id": "source", "unit": "buffer.input"}],
+            "edges": [],
+        }
+        with self.assertRaisesRegex(legacy.LegacyImportError, "no reviewed legacy mapping"):
+            legacy.export_legacy(graph)
+
 
 if __name__ == "__main__":
     unittest.main()
