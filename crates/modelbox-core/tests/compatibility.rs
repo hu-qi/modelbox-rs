@@ -1,9 +1,13 @@
+use std::collections::BTreeSet;
+
 use modelbox_core::{
-    compatibility_manifest, CompatibilityStatus, FLOWUNIT_RUST_API_VERSION,
+    compatibility_manifest, CompatibilityStatus, GraphSpec, FLOWUNIT_RUST_API_VERSION,
     GRAPH_JSON_SCHEMA_VERSION, LEGACY_DOT_TOML_READ_API_VERSION,
 };
 
 const HELLO: &str = include_str!("../../../examples/hello.json");
+
+const GRAPH_SCHEMA_KEYS: [&str; 4] = ["name", "queue_capacity", "nodes", "edges"];
 
 #[test]
 fn manifest_reports_current_versions() {
@@ -74,22 +78,50 @@ fn manifest_surfaces_are_unique_and_documented() {
 
 #[test]
 fn native_graph_schema_shape_matches_manifest() {
-    let graph: serde_json::Value = serde_json::from_str(HELLO).expect("hello.json must parse");
-    let object = graph.as_object().expect("graph must be a JSON object");
+    let manifest = compatibility_manifest();
     assert_eq!(
-        manifest_graph_schema_keys(),
-        object
-            .keys()
-            .cloned()
-            .collect::<std::collections::BTreeSet<_>>()
+        manifest.graph_json_schema_version,
+        GRAPH_JSON_SCHEMA_VERSION
+    );
+
+    let graph = GraphSpec {
+        name: "shape".to_owned(),
+        queue_capacity: 16,
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    };
+    let value = serde_json::to_value(&graph).expect("GraphSpec must serialize");
+    let object = value
+        .as_object()
+        .expect("GraphSpec must serialize to a JSON object");
+
+    let actual: BTreeSet<&str> = object.keys().map(String::as_str).collect();
+    let expected: BTreeSet<&str> = GRAPH_SCHEMA_KEYS.iter().copied().collect();
+    assert_eq!(
+        actual, expected,
+        "GraphSpec field set drifted from graph schema v{}; add a schema version bump and update docs/examples",
+        manifest.graph_json_schema_version
     );
 }
 
-fn manifest_graph_schema_keys() -> std::collections::BTreeSet<String> {
-    ["name", "queue_capacity", "nodes", "edges"]
-        .iter()
-        .map(|key| (*key).to_owned())
-        .collect()
+#[test]
+fn native_graph_schema_round_trips_through_graph_spec() {
+    let value: serde_json::Value = serde_json::from_str(HELLO).expect("hello.json must parse");
+    let graph: GraphSpec =
+        serde_json::from_value(value).expect("hello.json must conform to GraphSpec");
+    assert_eq!(graph.name, "hello");
+    assert_eq!(graph.queue_capacity, 2);
+
+    let round_tripped = serde_json::to_value(&graph).expect("GraphSpec must serialize");
+    let object = round_tripped
+        .as_object()
+        .expect("GraphSpec must serialize to a JSON object");
+    let actual: BTreeSet<&str> = object.keys().map(String::as_str).collect();
+    let expected: BTreeSet<&str> = GRAPH_SCHEMA_KEYS.iter().copied().collect();
+    assert_eq!(
+        actual, expected,
+        "hello.json round-trip drifted from the GraphSpec field set"
+    );
 }
 
 #[test]
