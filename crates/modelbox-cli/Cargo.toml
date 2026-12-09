@@ -19,4 +19,5 @@ image = { version = "=0.24.9", default-features = false, features = ["jpeg", "pn
 
 [features]
 default = []
+mem-profile = []
 onnx = ["modelbox-core/onnx", "dep:png", "dep:image"]
