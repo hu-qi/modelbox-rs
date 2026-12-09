@@ -98,7 +98,7 @@
 **Acceptance criteria:**
 - [x] `cargo test --release -p modelbox-core` 全绿。
 - [x] `cargo fmt --all --check`、`cargo clippy --all-targets -- -D warnings` 通过。
-- [ ] PR 创建、Issue 评论、A2A QA（本步骤执行中）。
+- [x] PR #72 创建（head `fdde32d`）、Issue #51 评论、A2A QA 交接。
 
 **Verification:** CI/本地命令输出。
 
