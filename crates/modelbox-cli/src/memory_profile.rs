@@ -18,7 +18,6 @@ use serde_json::Value as JsonValue;
 
 use crate::read_graph;
 
-const MAX_WARMUP: usize = 100;
 // A few runs are needed to retire the process-scoped lazy initialization inside
 // std's thread/TLS machinery; without warmup a fresh process reports a handful
 // of extra transient allocations in the first window.
@@ -194,11 +193,13 @@ fn memory_json(
     rss_before: &ProcessMemory,
     rss_after: &ProcessMemory,
     warmup: usize,
+    frames: usize,
 ) -> JsonValue {
     serde_json::json!({
         "scope": SCOPE,
         "platform": std::env::consts::OS,
         "warmup_runs": warmup,
+        "frames": frames,
         "counters_are_process_wide": true,
         "allocations": delta.allocations,
         "deallocations": delta.deallocations,
@@ -220,40 +221,43 @@ fn memory_json(
 pub fn run(args: Vec<String>) -> Result<(), FlowError> {
     let usage = || FlowError::Execution(crate::usage().to_owned());
     let graph_path = args.first().cloned().ok_or_else(usage)?;
-    let text = args.get(1).cloned().ok_or_else(usage)?;
-    if args.len() > 3 {
-        return Err(usage());
-    }
-    let warmup = match args.get(2) {
-        None => DEFAULT_WARMUP,
-        Some(raw) => raw
-            .parse::<usize>()
-            .ok()
-            .filter(|runs| *runs <= MAX_WARMUP)
-            .ok_or_else(usage)?,
-    };
+    let texts = args
+        .get(1..)
+        .filter(|rest| !rest.is_empty())
+        .ok_or_else(usage)?;
 
     let graph = read_graph(&graph_path)?;
     let runtime = Runtime::default();
     let plan = runtime.compile(&graph)?;
+    let warmup = DEFAULT_WARMUP;
 
     // Process-lifetime runtime initialization (thread/TLS lazily created singletons)
     // allocates a few transient buffers on first use. Warming the same graph up
     // outside the window keeps per-process allocation counts comparable; the
     // warmup runs are reported and excluded from the counters.
     for _ in 0..warmup {
-        runtime.run_plan(&plan, vec![Value::Text(text.clone())])?;
+        runtime.run_plan(&plan, texts.iter().cloned().map(Value::Text).collect())?;
     }
+
+    // Input-frame construction stays outside the measured window, matching the
+    // existing bench-* convention that excludes input preparation.
+    let values: Vec<Value> = texts.iter().cloned().map(Value::Text).collect();
 
     let rss_before = process_memory();
     let counters_before = AllocCounters::sample();
-    let result = runtime.run_plan(&plan, vec![Value::Text(text)])?;
+    let result = runtime.run_plan(&plan, values)?;
     let counters_after = AllocCounters::sample();
     let rss_after = process_memory();
 
     let payload = serde_json::json!({
         "result": result,
-        "memory": memory_json(counters_after.since(counters_before), &rss_before, &rss_after, warmup),
+        "memory": memory_json(
+            counters_after.since(counters_before),
+            &rss_before,
+            &rss_after,
+            warmup,
+            texts.len(),
+        ),
     });
     println!("{}", serde_json::to_string_pretty(&payload)?);
     Ok(())
@@ -321,11 +325,12 @@ mod tests {
     #[test]
     fn memory_json_always_exposes_the_documented_fields() {
         let delta = counters(3, 2, 1, 512, 256, 256, 1024).since(counters(0, 0, 0, 0, 0, 0, 0));
-        let json = memory_json(delta, &unavailable(), &unavailable(), 0);
+        let json = memory_json(delta, &unavailable(), &unavailable(), 0, 1);
         for field in [
             "scope",
             "platform",
             "warmup_runs",
+            "frames",
             "counters_are_process_wide",
             "allocations",
             "deallocations",
@@ -353,7 +358,7 @@ mod tests {
     #[test]
     fn memory_json_reports_peak_live_bytes_at_least_live_bytes() {
         let delta = counters(4, 1, 0, 1024, 256, 768, 2048).since(counters(0, 0, 0, 0, 0, 0, 0));
-        let json = memory_json(delta, &unavailable(), &unavailable(), 0);
+        let json = memory_json(delta, &unavailable(), &unavailable(), 0, 1);
         assert!(
             json["peak_live_bytes"].as_u64().unwrap() >= json["live_bytes_after"].as_u64().unwrap()
         );

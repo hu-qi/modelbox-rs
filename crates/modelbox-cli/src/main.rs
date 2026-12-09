@@ -41,7 +41,7 @@ fn usage() -> &'static str {
   modelbox run-trace <graph.json> <TEXT>
   modelbox run-transport <graph.json> <TEXT>
   modelbox run-edges <graph.json> <TEXT>
-  modelbox run-memory <graph.json> <TEXT> [warmup]   (requires --features mem-profile)
+  modelbox run-memory <graph.json> <TEXT ...>   (requires --features mem-profile)
   modelbox run-batch <graph.json> <TEXT ...>
   modelbox infer <model.onnx> <tensor.json>   (requires --features onnx)
   modelbox infer-mnist-png <model.onnx> <28x28-grayscale.png>   (requires --features onnx)
