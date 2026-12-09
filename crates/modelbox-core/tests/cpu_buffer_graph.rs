@@ -130,7 +130,8 @@ fn video_pipeline_preserves_three_frame_batch_bytes_and_metadata() {
         Value::CpuBuffer(buffer) => buffer,
         _ => panic!("expected CPU buffer"),
     };
-    let frame_bytes = 4 * 1 * 3;
+    // rgb24 frame: 4 px wide, 1 px high, 3 bytes per pixel.
+    let frame_bytes = 4 * 3;
     assert_eq!(buffer.data().len(), 3 * frame_bytes);
     let frames: Vec<&[u8]> = buffer.data().chunks(frame_bytes).collect();
     assert_eq!(
@@ -142,7 +143,10 @@ fn video_pipeline_preserves_three_frame_batch_bytes_and_metadata() {
         ]
     );
     assert_eq!(buffer.metadata()["frames"], BufferMetaValue::Integer(3));
-    assert_eq!(buffer.metadata()["format"], BufferMetaValue::Text("rgb24".to_owned()));
+    assert_eq!(
+        buffer.metadata()["format"],
+        BufferMetaValue::Text("rgb24".to_owned())
+    );
     assert_eq!(buffer.metadata()["width"], BufferMetaValue::Integer(4));
     assert_eq!(buffer.metadata()["height"], BufferMetaValue::Integer(1));
 }
