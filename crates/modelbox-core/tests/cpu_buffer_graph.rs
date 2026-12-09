@@ -130,9 +130,19 @@ fn video_pipeline_preserves_three_frame_batch_bytes_and_metadata() {
         Value::CpuBuffer(buffer) => buffer,
         _ => panic!("expected CPU buffer"),
     };
+    let frame_bytes = 4 * 1 * 3;
+    assert_eq!(buffer.data().len(), 3 * frame_bytes);
+    let frames: Vec<&[u8]> = buffer.data().chunks(frame_bytes).collect();
     assert_eq!(
-        buffer.data(),
-        &[0, 10, 20, 30, 128, 200, 255, 1, 2, 3, 4, 5]
+        frames,
+        vec![
+            &[0, 10, 20, 30, 128, 200, 255, 1, 2, 3, 4, 5][..],
+            &[6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17][..],
+            &[18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29][..],
+        ]
     );
     assert_eq!(buffer.metadata()["frames"], BufferMetaValue::Integer(3));
+    assert_eq!(buffer.metadata()["format"], BufferMetaValue::Text("rgb24".to_owned()));
+    assert_eq!(buffer.metadata()["width"], BufferMetaValue::Integer(4));
+    assert_eq!(buffer.metadata()["height"], BufferMetaValue::Integer(1));
 }
