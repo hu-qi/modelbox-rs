@@ -28,8 +28,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp target/release/libmodelbox_ffi.* dist/ 2>/dev/null || true
+          cp target/release/libmodelbox_ffi.so dist/ 2>/dev/null || true
+          cp target/release/libmodelbox_ffi.dylib dist/ 2>/dev/null || true
           cp target/release/modelbox_ffi.dll dist/ 2>/dev/null || true
+          cp target/release/libmodelbox_ffi.a dist/ 2>/dev/null || true
+          if [ -z "$(ls -A dist)" ]; then
+            echo "no artifacts produced" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: modelbox-ffi-${{ matrix.os }}
