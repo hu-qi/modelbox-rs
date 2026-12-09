@@ -45,6 +45,7 @@ COUNT_FIELDS = (
 RATIO_FIELDS = ("peak_live_bytes",)
 RSS_FIELDS = ("peak_rss_kb",)
 COMPARED_FIELDS = COUNT_FIELDS + RATIO_FIELDS + RSS_FIELDS
+REQUIRED_FIELDS = COMPARED_FIELDS + ("frames", "warmup_runs")
 
 CAVEATS = [
     "Counters are process-wide deltas of a counting global allocator; they are not per-node attribution.",
@@ -59,9 +60,9 @@ def fail(message):
     raise ValueError(message)
 
 
-def run_once(binary, graph, text, warmup, timeout):
+def run_once(binary, graph, text, timeout):
     """Execute one profiled run in a fresh process and return its memory block."""
-    command = [binary, "run-memory", graph, text, str(warmup)]
+    command = [binary, "run-memory", graph, text]
     completed = subprocess.run(
         command, capture_output=True, text=True, timeout=timeout, check=False
     )
@@ -80,7 +81,7 @@ def run_once(binary, graph, text, warmup, timeout):
     memory = payload.get("memory")
     if not isinstance(memory, dict):
         raise ValueError("run-memory output is missing the memory block")
-    missing = [field for field in COMPARED_FIELDS if field not in memory]
+    missing = [field for field in REQUIRED_FIELDS if field not in memory]
     if missing:
         raise ValueError("memory block is missing fields: {}".format(", ".join(missing)))
     return memory
@@ -280,7 +281,6 @@ def parse_args(argv):
     parser.add_argument("--graph", default="examples/hello.json", help="graph JSON to execute")
     parser.add_argument("--text", default="studio-memory", help="single text input frame")
     parser.add_argument("--repeats", type=int, default=5, help="independent processes to sample (1-50)")
-    parser.add_argument("--warmup", type=int, default=3, help="in-process warmup runs excluded from counters")
     parser.add_argument("--out", help="write the JSON report here instead of stdout")
     parser.add_argument("--baseline", help="baseline report to compare against")
     parser.add_argument("--count-tolerance", type=float, default=0.05, help="relative tolerance for allocation counters")
@@ -294,14 +294,12 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     if not 1 <= args.repeats <= 50:
         parser.error("--repeats must be between 1 and 50")
-    if not 0 <= args.warmup <= 100:
-        parser.error("--warmup must be between 0 and 100")
     return args
 
 
 def build_report(args):
     runs = [
-        run_once(args.binary, args.graph, args.text, args.warmup, args.timeout)
+        run_once(args.binary, args.graph, args.text, args.timeout)
         for _ in range(args.repeats)
     ]
     report = {
@@ -312,7 +310,8 @@ def build_report(args):
         "workload": workload(args.graph, args.text),
         "settings": {
             "repeats": args.repeats,
-            "warmup": args.warmup,
+            "cli_warmup_runs": runs[0].get("warmup_runs"),
+            "frames": runs[0].get("frames"),
             "count_tolerance": args.count_tolerance,
             "absolute_count_slack": args.absolute_count_slack,
             "live_bytes_tolerance": args.live_tolerance,
@@ -353,8 +352,10 @@ def build_report(args):
 def print_summary(report, stream=sys.stdout):
     aggregate_fields = report["aggregate"]
     lines = [
-        "memory profile: {} repeats, warmup {}".format(
-            report["settings"]["repeats"], report["settings"]["warmup"]
+        "memory profile: {} repeats, cli warmup {} (excluded), frames {}".format(
+            report["settings"]["repeats"],
+            report["settings"]["cli_warmup_runs"],
+            report["settings"]["frames"],
         ),
         "allocations median={} min={} max={}".format(
             aggregate_fields["allocations"]["median"],
