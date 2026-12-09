@@ -118,6 +118,26 @@ impl FlowUnit for FailingUnit {
     }
 }
 
+struct PanicUnit;
+
+impl FlowUnit for PanicUnit {
+    fn name(&self) -> &'static str {
+        "test.panic"
+    }
+
+    fn inputs(&self) -> &'static [PortDef] {
+        &TEXT_INPUTS
+    }
+
+    fn outputs(&self) -> &'static [PortDef] {
+        &TEXT_OUTPUTS
+    }
+
+    fn process(&self, _inputs: &[Value], _config: &JsonValue) -> Result<Vec<Value>> {
+        panic!("deliberate panic in process")
+    }
+}
+
 fn expect_frame(result: Result<Option<StreamFrame>>) -> StreamFrame {
     match result {
         Ok(Some(frame)) => frame,
@@ -414,6 +434,50 @@ fn unit_error_surfaces_and_stops_stream() {
     let terminal = session.finish().unwrap_err();
     assert_eq!(terminal.node_id(), Some("upper"));
     assert!(session.ingest(Value::Text("late".into())).is_err());
+}
+
+#[test]
+fn unit_panic_surfaces_as_node_error_and_cancels() {
+    let mut registry = FlowRegistry::default();
+    registry.register(Arc::new(PanicUnit)).unwrap();
+    let runtime = Runtime::new(registry);
+    let mut spec = graph(HELLO);
+    spec.nodes[1].unit = "test.panic".to_owned();
+    let plan = runtime.compile(&spec).unwrap();
+    let mut session = runtime
+        .open_stream(&plan, StreamOptions::new(2, 2))
+        .unwrap();
+
+    session.ingest(Value::Text("boom".into())).unwrap();
+
+    let error = session
+        .next_frame_timeout(Duration::from_secs(5))
+        .unwrap_err();
+    assert_eq!(
+        error.node_id(),
+        Some("upper"),
+        "a panicking worker must be localizable: {error}"
+    );
+    assert!(
+        error.to_string().contains("deliberate panic in process"),
+        "the panic payload must be preserved: {error}"
+    );
+    assert!(session.is_cancelled());
+
+    assert!(
+        session.ingest(Value::Text("late".into())).is_err(),
+        "ingest must be rejected once a worker panicked"
+    );
+
+    let first = session.finish().unwrap_err();
+    assert_eq!(first.node_id(), Some("upper"));
+    let repeated = session.finish().unwrap_err();
+    assert_eq!(
+        repeated.node_id(),
+        Some("upper"),
+        "repeated finish must stay idempotent and keep the node id"
+    );
+    assert!(session.next_frame().unwrap().is_none());
 }
 
 #[test]

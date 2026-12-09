@@ -43,9 +43,12 @@ const POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// Session-assigned identifier of one ingested frame.
 ///
 /// Identifiers start at 1 and increase monotonically. A frame keeps the same
-/// identifier on every terminal port it reaches. Identifiers are reserved when
-/// `ingest` is called, so a rejected attempt (`ingest_timeout` expiry, closed
-/// session) consumes one identifier and the remaining sequence has a gap.
+/// identifier on every terminal port it reaches. An identifier is reserved only
+/// after the source type check and the closed-session check pass, so a frame
+/// rejected for a source type mismatch or by an already closed session consumes
+/// no identifier. A frame rejected by `ingest_timeout` expiration has already
+/// been reserved (it entered the bounded send loop), so it consumes one
+/// identifier and leaves a gap in the sequence.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FrameId(pub u64);
 
@@ -114,7 +117,38 @@ pub struct StreamSummary {
 
 struct Terminal {
     summary: StreamSummary,
-    error: Option<String>,
+    error: Option<RecordedError>,
+}
+
+/// Terminal errors are reconstructed on repeated `finish`/`close` calls. The raw
+/// `FlowError` is not `Clone`, so keep the display text plus the node id that
+/// must survive the round trip.
+struct RecordedError {
+    node_id: Option<String>,
+    message: String,
+}
+
+impl RecordedError {
+    fn capture(error: &FlowError) -> Self {
+        Self {
+            node_id: error.node_id().map(str::to_owned),
+            message: error.to_string(),
+        }
+    }
+
+    fn to_error(&self) -> FlowError {
+        let message = format!(
+            "stream session already terminated with an error: {}",
+            self.message
+        );
+        match &self.node_id {
+            Some(node_id) => FlowError::NodeExecution {
+                node_id: node_id.clone(),
+                message,
+            },
+            None => FlowError::Stream(message),
+        }
+    }
 }
 
 /// Decrements the live-worker counter even if a worker panics, so that a
@@ -133,9 +167,11 @@ impl Drop for ActiveGuard {
 /// producer thread and a consumer thread. `finish`, `close` and `cancel` take
 /// `&mut self` because they terminate the session.
 ///
-/// Worker errors surface as `FlowError::Stream` through `next_frame`; `finish`
-/// and `close` return the original error, which keeps `FlowError::node_id()`
-/// available. Dropping a session without `finish`/`close` abandons it: the
+/// Worker errors (including a panicking FlowUnit) surface through `next_frame`
+/// and through the first `finish`/`close`, preserving `FlowError::node_id()`
+/// when the failing worker recorded a node id. Repeating `finish`/`close` after
+/// a terminal error returns a fresh error that keeps the same node id instead of
+/// the original error value. Dropping a session without `finish`/`close` abandons it: the
 /// ingress and egress queues close, so workers still leave on their own (no
 /// thread is leaked and no forced termination is attempted).
 pub struct StreamSession {
@@ -213,15 +249,30 @@ impl StreamSession {
             worker_active.fetch_add(1, Ordering::AcqRel);
             workers.push(std::thread::spawn(move || {
                 let _guard = ActiveGuard(worker_active);
-                if let Err(error) = worker.execute() {
-                    remember_error(
+                // A panicking FlowUnit must surface as this node's error and
+                // signal cancellation immediately, not only when `finish`/`close`
+                // joins the worker. `catch_unwind` keeps the worker thread from
+                // tearing down the session silently (P2-01 panic semantics).
+                let outcome =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.execute()));
+                match outcome {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => remember_error(
                         &worker_errors,
                         &worker_cancelled,
                         FlowError::NodeExecution {
                             node_id: failing_node_id,
                             message: error.to_string(),
                         },
-                    );
+                    ),
+                    Err(payload) => remember_error(
+                        &worker_errors,
+                        &worker_cancelled,
+                        FlowError::NodeExecution {
+                            node_id: failing_node_id,
+                            message: format!("worker panicked: {}", panic_message(&*payload)),
+                        },
+                    ),
                 }
             }));
         }
@@ -433,7 +484,7 @@ impl StreamSession {
             .lock()
             .expect("error mutex poisoned")
             .as_ref()
-            .map(|error| FlowError::Stream(format!("stream aborted: {error}")))
+            .map(aborted_error)
     }
 
     fn take_error(&self) -> Option<FlowError> {
@@ -504,9 +555,7 @@ impl StreamSession {
             .expect("terminal mutex poisoned")
             .as_ref()
             .map(|terminal| match terminal.error {
-                Some(ref error) => Err(FlowError::Stream(format!(
-                    "stream session already terminated with an error: {error}"
-                ))),
+                Some(ref recorded) => Err(recorded.to_error()),
                 None => Ok(terminal.summary.clone()),
             })
     }
@@ -514,8 +563,33 @@ impl StreamSession {
     fn store_terminal(&self, summary: &StreamSummary, error: Option<&FlowError>) {
         *self.terminal.lock().expect("terminal mutex poisoned") = Some(Terminal {
             summary: summary.clone(),
-            error: error.map(|error| error.to_string()),
+            error: error.map(RecordedError::capture),
         });
+    }
+}
+
+/// Reconstruct a first error for `next_frame*` while keeping the failing node
+/// id observable through `FlowError::node_id()`.
+fn aborted_error(error: &FlowError) -> FlowError {
+    let message = format!("stream aborted: {error}");
+    match error.node_id() {
+        Some(node_id) => FlowError::NodeExecution {
+            node_id: node_id.to_owned(),
+            message,
+        },
+        None => FlowError::Stream(message),
+    }
+}
+
+/// Best-effort text of a panic payload. FlowUnits usually panic with a `&str` or
+/// `String`; anything else is reported as a non-string payload.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "non-string panic payload".to_owned()
     }
 }
 

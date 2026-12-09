@@ -42,8 +42,10 @@ caller --ingest--> [bounded ingress] --> source worker --> bounded edges --> ter
   upstream to `ingest`. There is no unbounded buffering in this path.
 - The session owns a monotonic `FrameId` (from 1) per ingested frame. One frame
   carries the same id on every terminal port, so results are correlatable
-  end-to-end. A rejected attempt (`ingest_timeout` expiry or a closed session)
-  consumes one id, so identifiers are increasing but not necessarily gapless.
+  end-to-end. An id is reserved only after the source type and closed-session
+  checks pass: a frame rejected by those checks consumes no id, while a frame
+  rejected by `ingest_timeout` expiration has already been reserved and consumes
+  one id, so identifiers are increasing but not necessarily gapless.
 - Lifecycle is explicit: `finish` closes the input, drains while workers converge
   (draining must interleave with joining, otherwise a full egress queue deadlocks),
   joins every worker and returns a `StreamSummary`; `close`/`cancel(reason)` signal
@@ -52,6 +54,9 @@ caller --ingest--> [bounded ingress] --> source worker --> bounded edges --> ter
   returns the recorded outcome instead of joining again.
 - `ingest` and `next_frame` take `&self`, so one session can be shared by a
   producer and a consumer thread; `finish`/`close` take `&mut self`.
+- A FlowUnit panic is caught per worker and recorded as a node-scoped error: it
+  signals cancellation immediately and surfaces through `next_frame*`/`finish`/
+  `close` with the failing node id, rather than only after the worker join.
 - Boundaries: still exactly one source, static DAG, one frame per sequence per
   edge, no windowed join or multi-source semantics. A third-party FlowUnit blocked
   inside `process` cannot be interrupted, so `close` waits for that call to return;

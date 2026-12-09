@@ -89,7 +89,7 @@ impl StreamSession {
 | ingress 队列满 | `ingest` 阻塞；`ingest_timeout` 超时返回 `FlowError::Stream("ingress ... timed out")` |
 | egress 队列满（调用方不消费） | 终端 worker 阻塞在 egress 发送 → 逐级向边队列与 ingress 回压 → `ingest` 阻塞/超时 |
 | 源帧类型不匹配 | 该次 `ingest` 立即返回 `FlowError::Stream(...)`，不消耗 frame ID |
-| `finish()` 之后继续 `ingest` | `FlowError::Stream("... closed")` |
+| `finish()` 之后继续 `ingest` | `FlowError::Stream("... closed")`，在分配 frame ID 之前拒绝，不消耗 frame ID |
 | `finish()` 之后 `next_frame` | 排空后返回 `Ok(None)`（表示流正常结束） |
 | `next_frame_timeout` 无可用帧 | `FlowError::Stream("... timed out")` |
 | worker 出错（含 FlowUnit 失败/panic） | `next_frame*`/`finish`/`close` 返回该错误；首错保留并触发取消 |
@@ -101,7 +101,7 @@ impl StreamSession {
 | Issue 验收项 | 用例 |
 |------|------|
 | 持续 ingest 的端到端用例 | `streaming.rs::continuous_ingest_delivers_frames_end_to_end`、`producer_and_consumer_run_concurrently` |
-| 取消与停止生命周期用例 | `close_cancels_running_stream_and_stops_workers`、`ingest_after_finish_or_close_is_rejected`、`unit_error_surfaces_and_stops_stream` |
+| 取消与停止生命周期用例 | `close_cancels_running_stream_and_stops_workers`、`ingest_after_finish_or_close_is_rejected`、`unit_error_surfaces_and_stops_stream`、`unit_panic_surfaces_as_node_error_and_cancels` |
 | bounded ingress/egress 背压行为验证 | `ingress_backpressure_blocks_ingest_when_source_stalls`、`egress_backpressure_stalls_producer_when_consumer_stops`、`invalid_stream_capacity_is_rejected` |
 | frame ID | `frame_ids_correlate_across_terminal_ports`、`continuous_ingest_delivers_frames_end_to_end` |
 
