@@ -10,11 +10,13 @@
 ### 已实现（可在任意平台验证）
 
 - `modelbox-core::edge::device_buffer` — 设备缓冲区池：固定容量、租约 epoch、分配失败后
-  设备上下文重置与重试、过期租约安全失效、teardown 幂等、统计。
+  设备上下文重置与重试、过期租约安全失效、租约绑定池身份（外来租约 release 显式报错）、
+  teardown 幂等（epoch 溢出错误向上传播）、统计。
 - `modelbox-core::edge::rknn` — `RknnBackend` 契约、确定性 `SimulatedRknnBackend`、
-  整合缓冲区池的 `RknnSession`（成功/失败路径均回收租约）。
+  整合缓冲区池的 `RknnSession`（成功/失败路径均回收租约；`reserve_buffer` 支持预占缓冲，
+  预占租约可用时池耗尽才触发 recovery 重置）。
 - `modelbox-core::edge::rtsp` — `ReconnectPolicy` 指数退避与 `RtspSession` 状态机。
-- `modelbox-core::edge::watchdog` — 注入时钟的心跳监督与重启判定。
+- `modelbox-core::edge::watchdog` — 注入时钟的心跳监督与重启判定（beat/check/restart 拒绝倒退时间戳）。
 - `modelbox edge-sim` — 输出确定性 JSON 证据，字段含 `hardware: false` 与 `mode: simulated`。
 
 ### 未实现（需后续 PR 或硬件）
