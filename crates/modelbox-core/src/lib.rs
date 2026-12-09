@@ -4,6 +4,7 @@
 //! legacy ModelBox drivers or support for GPU/NPU execution.
 
 mod cpu_buffer;
+pub mod edge;
 mod error;
 mod flow_unit;
 mod graph;
