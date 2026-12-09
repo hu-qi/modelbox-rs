@@ -114,3 +114,39 @@ fn source_rejects_old_untyped_bytes_before_workers_spawn() {
     assert!(error.to_string().contains("source frame 0"));
     assert_eq!(input().data_type(), DataType::CpuBuffer);
 }
+
+const VIDEO_PIPELINE: &str = include_str!("../../../examples/car_detection_video_pipeline.json");
+const VIDEO_FRAMES: &str = include_str!("../../../examples/car_detection_video_frames.json");
+
+#[test]
+fn video_pipeline_preserves_three_frame_batch_bytes_and_metadata() {
+    let graph: GraphSpec = serde_json::from_str(VIDEO_PIPELINE).unwrap();
+    let value: Value = serde_json::from_str(VIDEO_FRAMES).unwrap();
+    let output = Runtime::default().run(&graph, value.clone()).unwrap();
+    assert_eq!(output.input_count, 1);
+    let produced = output.outputs["sink.out"][0].clone();
+    assert_eq!(produced, value);
+    let buffer = match produced {
+        Value::CpuBuffer(buffer) => buffer,
+        _ => panic!("expected CPU buffer"),
+    };
+    // rgb24 frame: 4 px wide, 1 px high, 3 bytes per pixel.
+    let frame_bytes = 4 * 3;
+    assert_eq!(buffer.data().len(), 3 * frame_bytes);
+    let frames: Vec<&[u8]> = buffer.data().chunks(frame_bytes).collect();
+    assert_eq!(
+        frames,
+        vec![
+            &[0, 10, 20, 30, 128, 200, 255, 1, 2, 3, 4, 5][..],
+            &[6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17][..],
+            &[18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29][..],
+        ]
+    );
+    assert_eq!(buffer.metadata()["frames"], BufferMetaValue::Integer(3));
+    assert_eq!(
+        buffer.metadata()["format"],
+        BufferMetaValue::Text("rgb24".to_owned())
+    );
+    assert_eq!(buffer.metadata()["width"], BufferMetaValue::Integer(4));
+    assert_eq!(buffer.metadata()["height"], BufferMetaValue::Integer(1));
+}

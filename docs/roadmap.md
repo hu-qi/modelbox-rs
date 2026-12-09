@@ -58,7 +58,10 @@ Exit gate: run image classification and object detection reference fixtures; com
 - [ ] Invoke existing runtime validation and execution (CLI bridge first); display actual outputs/errors, never simulated execution.
 - [ ] Document Studio canvas-only metadata separately from executable GraphSpec so layout does not break CLI consumers.
 - [ ] Validate existing examples/hello.json end-to-end, including a negative incompatible-port fixture.
-- [ ] Investigate original ModelBox WebUI, DOT-in-TOML graph import, and migration coverage; unsupported constructs produce explicit reports.
+- [x] Investigate original ModelBox WebUI, DOT-in-TOML graph import, and migration coverage; unsupported constructs produce explicit reports.
+- [x] Import the upstream `car_detection` video graph into a normalized intermediate representation with a per-node unsupported report (`examples/legacy_modelbox_car_detection.toml`).
+- [x] Lossless native workflow export → re-import for the reviewed CPU-text subset (`round_trip`, `POST /api/round-trip`, Studio **导出并再导入**).
+- [x] Runnable surrogate video frame pipeline (`buffer.input → buffer.identity → buffer.output`) preserving 3-frame CPU Buffer bytes/metadata through real Rust Runtime.
 
 MVP exit gate: edit → validate → save → reload → execute the original hello graph through Rust Runtime, with preserved node config and exact typed connections.
 
