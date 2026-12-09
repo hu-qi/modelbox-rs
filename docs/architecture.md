@@ -43,9 +43,11 @@ caller --ingest--> [bounded ingress] --> source worker --> bounded edges --> ter
 - The session owns a monotonic `FrameId` (from 1) per ingested frame. One frame
   carries the same id on every terminal port, so results are correlatable
   end-to-end. An id is reserved only after the source type and closed-session
-  checks pass: a frame rejected by those checks consumes no id, while a frame
-  rejected by `ingest_timeout` expiration has already been reserved and consumes
-  one id, so identifiers are increasing but not necessarily gapless.
+  checks pass: a frame rejected by those checks consumes no id. Once a frame has
+  entered the bounded send loop its id is already reserved, so a frame rejected
+  there for any reason (`ingest_timeout` expiration, session cancellation, or a
+  disconnected ingress) consumes one id; identifiers are increasing but not
+  necessarily gapless.
 - Lifecycle is explicit: `finish` closes the input, drains while workers converge
   (draining must interleave with joining, otherwise a full egress queue deadlocks),
   joins every worker and returns a `StreamSummary`; `close`/`cancel(reason)` signal

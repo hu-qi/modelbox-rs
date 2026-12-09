@@ -92,7 +92,7 @@ worker 内部错误仍走 `FirstError`（`FlowError::NodeExecution`），由
 | `crates/modelbox-core/src/runtime.rs` | `Worker` 增 `source_stream`/`egress`；`dispatch` 终端 egress 分支；`send_terminal`；`wire_channels` 抽取；`Runtime::open_stream/stream`；相关类型 `pub(crate)` |
 | `crates/modelbox-core/src/stream.rs` | **新增** `FrameId`/`StreamOptions`/`StreamFrame`/`StreamSummary`/`StreamSession` 及状态机 |
 | `crates/modelbox-core/src/lib.rs` | 注册 `mod stream` 与 `pub use` |
-| `crates/modelbox-core/tests/streaming.rs` | **新增** 9 个用例（见 spec §5） |
+| `crates/modelbox-core/tests/streaming.rs` | **新增** 10 个用例（见 spec §5） |
 | `docs/TODO.md` / `docs/architecture.md` / `README.md` | P2-01 勾选 + 流式契约与边界说明 |
 
 ## 4. 验证计划

@@ -90,6 +90,7 @@ impl StreamSession {
 | egress 队列满（调用方不消费） | 终端 worker 阻塞在 egress 发送 → 逐级向边队列与 ingress 回压 → `ingest` 阻塞/超时 |
 | 源帧类型不匹配 | 该次 `ingest` 立即返回 `FlowError::Stream(...)`，不消耗 frame ID |
 | `finish()` 之后继续 `ingest` | `FlowError::Stream("... closed")`，在分配 frame ID 之前拒绝，不消耗 frame ID |
+| 已进入 send loop 后被拒（`ingest_timeout` 超时 / 会话取消 / ingress 断开） | `FlowError::Stream(...)`；ID 已预留，消耗一个 frame ID，序列留缺口 |
 | `finish()` 之后 `next_frame` | 排空后返回 `Ok(None)`（表示流正常结束） |
 | `next_frame_timeout` 无可用帧 | `FlowError::Stream("... timed out")` |
 | worker 出错（含 FlowUnit 失败/panic） | `next_frame*`/`finish`/`close` 返回该错误；首错保留并触发取消 |

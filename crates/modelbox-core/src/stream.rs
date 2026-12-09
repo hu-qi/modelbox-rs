@@ -46,9 +46,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// identifier on every terminal port it reaches. An identifier is reserved only
 /// after the source type check and the closed-session check pass, so a frame
 /// rejected for a source type mismatch or by an already closed session consumes
-/// no identifier. A frame rejected by `ingest_timeout` expiration has already
-/// been reserved (it entered the bounded send loop), so it consumes one
-/// identifier and leaves a gap in the sequence.
+/// no identifier. Once a frame has entered the bounded send loop its identifier
+/// is already reserved, so a frame rejected for any reason at that point
+/// (`ingest_timeout` expiration, session cancellation, or a disconnected
+/// ingress) consumes one identifier and leaves a gap in the sequence.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FrameId(pub u64);
 
@@ -380,7 +381,17 @@ impl StreamSession {
             }
             match self.egress.recv_timeout(POLL_INTERVAL) {
                 Ok(frame) => return Ok(Some(self.accept(frame))),
-                Err(RecvTimeoutError::Disconnected) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => {
+                    // All workers have exited, so any error they recorded is
+                    // already committed. Recheck here because a worker may have
+                    // failed and disconnected between the poll above and this
+                    // receive: returning `Ok(None)` in that window would mask a
+                    // real worker/panic error as a normal end of stream.
+                    return match self.pending_error() {
+                        Some(error) => Err(error),
+                        None => Ok(None),
+                    };
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
         }
@@ -397,7 +408,16 @@ impl StreamSession {
             }
             match self.egress.recv_timeout(POLL_INTERVAL) {
                 Ok(frame) => return Ok(Some(self.accept(frame))),
-                Err(RecvTimeoutError::Disconnected) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => {
+                    // Same race as `next_frame`: a worker error may have been
+                    // recorded just before the egress senders dropped, so a
+                    // disconnect must not be reported as a clean EOF until
+                    // `pending_error` has been rechecked.
+                    return match self.pending_error() {
+                        Some(error) => Err(error),
+                        None => Ok(None),
+                    };
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     if started.elapsed() >= timeout {
                         return Err(FlowError::Stream(format!(
