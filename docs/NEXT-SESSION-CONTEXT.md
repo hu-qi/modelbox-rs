@@ -103,6 +103,7 @@ cargo run --release -p modelbox-cli --features onnx -- \
 - ONNX：`https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx`，SHA256 `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d`。权重存在 **AGPL-3.0** 义务；不可擅自认为商用授权已获批准。
 - 照片：`https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg`，Git blob SHA1 `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe`；第三方资产许可与发布再分发需单独审核。
 - 统一下载及校验：`bash scripts/fetch-yolov8n-demo.sh`；资产位于 Git ignore 的 `benchmarks/datasets/detection/`，**不提交模型二进制或照片**。
+- 许可证核查与发布合规：`docs/licensing.md`（清单 + 再分发边界 + AGPL-3.0 义务）与机器可读 `third_party/asset-manifest.json`；`python3 scripts/verify_licensing.py` 由 CI 校验三方一致。
 - MNIST 官方测试集：`bash scripts/fetch-mnist-test.sh`，官方下载的 IDX 图片/标签按脚本 SHA256 验证，位于 `benchmarks/datasets/mnist/`；固定 MNIST ONNX `examples/mnist.onnx`。
 - `image::FilterType::Triangle` 和 Ultralytics OpenCV 线性插值可能导致输入像素与盒坐标差异。不能把本项目自己算出的 five-box golden 误认作参考实现的 ground truth。
 

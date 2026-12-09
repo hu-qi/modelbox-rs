@@ -46,7 +46,7 @@ cargo run --release -p modelbox-cli --features onnx -- \
   benchmarks/datasets/detection/bus.jpg 0.25 0.45
 ```
 
-The downloader fetches [webml/yolov8n ONNX](https://huggingface.co/webml/yolov8n/blob/main/onnx/yolov8n.onnx) (model SHA256 `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d`) and [Ultralytics bus.jpg](https://github.com/ultralytics/assets/blob/main/im/bus.jpg) (Git blob SHA1 `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe`). Downloaded files are not tracked in Git. Model weights have AGPL-3.0 obligations; see the upstream license and obtain commercial licensing where applicable.
+The downloader fetches [webml/yolov8n ONNX](https://huggingface.co/webml/yolov8n/blob/main/onnx/yolov8n.onnx) (model SHA256 `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d`) and [Ultralytics bus.jpg](https://github.com/ultralytics/assets/blob/main/im/bus.jpg) (Git blob SHA1 `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe`). Downloaded files are not tracked in Git. Model weights have AGPL-3.0 obligations; see the upstream license and obtain commercial licensing where applicable. The verified provenance, redistribution boundary and release compliance checklist are in [licensing.md](licensing.md); the machine-readable manifest is `third_party/asset-manifest.json`.
 
 This narrow end-to-end adapter uses the trained 80-class 640×640 YOLOv8n exporter with a `[1,84,8400]` NMS-free output. It accepts JPEG/PNG input, RGB conversion, 114-letterbox preprocessing, CHW /255 normalization, Rust Graph / ONNX Runtime CPU inference, existing class-aware NMS, and inverse letterbox projection. Outputs include COCO class labels, confidence scores and boxes in **original image pixel space**.
 
@@ -68,3 +68,34 @@ CI uses `scripts/verify-yolov8n-demo.py` to match detections by **class ID and b
 - **RGB/BGR**: input is converted with `to_rgb8()` and written as RGB → CHW; no BGR swap.
 - **Supported formats (verified scope only)**: the `image` dependency enables only `jpeg` and `png`, so YOLO image decoding supports JPEG/PNG. MNIST accepts only 28x28 8-bit non-animated grayscale PNG; RGB/RGBA/palette/16-bit inputs are rejected. No GIF/BMP/WebP/TIFF support is claimed.
 - **Fixtures**: unit tests cover non-square, odd edge, extreme wide/tall, high resolution, empty/no-target output, threshold boundary, odd letterbox padding, RGB order, box clipping, corrupt/truncated image and JSON files, and zero/oversized dimensions. Abnormal inputs return `Err` or empty detections without panicking.
+
+## Independent reference comparison (P1-01)
+
+`scripts/reference_yolov8n.py` is an independent Python/OpenCV/ONNX Runtime
+implementation of the letterbox, decode, class-aware NMS and inverse projection.
+`detect-yolov8 ... --trace-dir DIR` dumps the Rust preprocessing tensor and raw
+model output (little-endian f32) so both sides can be compared element by
+element, and `scripts/compare_yolov8n_reference.py` produces a JSON plus
+Markdown difference report against explicit tolerances.
+
+```bash
+python3 scripts/reference_yolov8n.py \
+  --model benchmarks/datasets/detection/yolov8n.onnx \
+  --image benchmarks/datasets/detection/bus.jpg \
+  --out reference.json --dump-dir reference-dump
+cargo run -p modelbox-cli --features onnx -- detect-yolov8 \
+  benchmarks/datasets/detection/yolov8n.onnx \
+  benchmarks/datasets/detection/bus.jpg 0.25 0.45 --trace-dir trace-dump
+python3 scripts/compare_yolov8n_reference.py \
+  --reference reference.json --trace trace-dump/trace.json \
+  --model benchmarks/datasets/detection/yolov8n.onnx \
+  --image benchmarks/datasets/detection/bus.jpg \
+  --reference-dump reference-dump --trace-dump trace-dump \
+  --json comparison.json --markdown comparison.md
+```
+
+Both sides run the same ONNX graph through ONNX Runtime CPU, so this is an
+independent **preprocessing/postprocessing** comparison, not an independent ONNX
+kernel oracle. Measured numbers, the near-tied-anchor analysis and the tolerance
+rationale are in `docs/yolov8n-reference-comparison.md`. The ±8 px / ±0.03
+first-party regression gate above is unchanged.

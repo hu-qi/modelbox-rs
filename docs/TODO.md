@@ -17,16 +17,20 @@
 ## P0 — 立即推进：真实 Mac mini 性能归因（下一窗口第一轮）
 
 - [ ] **P0-01｜采集同尺寸、无模型的 Graph 传输 Release 基准**
-  - 在已更新的 Mac mini 上运行：
+  - 在已更新的 Mac mini 上运行（脚本会执行真实 Release 命令、校验输出契约并归档，拒绝覆盖已有文件、拒绝杜撰缺失字段）：
     ```bash
     git pull origin main
+    bash scripts/fetch-yolov8n-demo.sh
+    python3 scripts/capture-yolov8-transport-macos.py --environment "idle, AC power"
+    ```
+    等价的底层命令：
+    ```bash
     cargo run --release -p modelbox-cli --features onnx -- \
       bench-transport-yolov8 benchmarks/datasets/detection/bus.jpg 21 5 \
       > yolo-transport-release.json
-    cat yolo-transport-release.json
     ```
   - 核对 `profile=release`、`input_tensor_bytes=4915200`、`measured_pairs=21`、`warmup_pairs=5`、`onnx_model_loaded=false`、`output_matches_input_exactly=true`、`graph_tensor_buffer_reused=true` 和 `direct_tensor_buffer_reused=true`。
-  - **验收**：保存实际 min/mean/p50/p95/max、21 组配对差值；归档为有来源的 `benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-owned-transport-release.json`（如实使用测量日期），记录 CPU SoC、macOS、`rustc -Vv`、电源/负载环境等**实际获得的**信息；不得杜撰缺失字段。
+  - **验收**：保存实际 min/mean/p50/p95/max、21 组配对差值；归档为有来源的 `benchmarks/baselines/<实测日期>-macos-arm64-yolov8n-owned-transport-release.json`（如实使用测量日期），记录 CPU SoC、macOS、`rustc -Vv`、电源/负载环境等**实际获得的**信息；不得杜撰缺失字段（任一探针失败会以 `null` 记录并导致归档校验失败）。可用 `python3 scripts/capture-yolov8-transport-macos.py --verify-only <archive>` 在任意机器复核归档契约。
   - **解释边界**：这是没有 ONNX 算子的 3 节点 `tensor.input → bench.tensor_identity → tensor.output` 控制，不能直接从真实模型的 1.5037 ms 差距中相减，声称得到“纯调度”开销。
 
 - [ ] **P0-02｜复测 Graph 与 Direct 的 21 组同 Session 配对**
@@ -49,10 +53,12 @@
   - 根据 P0-01～03 才选择：Worker 复用、一次性单帧执行专用路径、Channels/Captures 复用、缓冲区复用，或先优化已有 8.63 ms 的 JPEG+Letterbox。
   - 任何 Graph 快速路径必须有**等价的输入/输出/错误/取消行为**，不能通过关闭类型验证、丢帧、取消超时检测或绕过 Graph 来虚报加速。
   - **验收**：PR 同时包含优化前后在相同 Mac mini 的 Release A/B 对照与回归；必须保留 MNIST 10,000 图、YOLO 5 框、Graph/Direct 数值一致性、fan-out/fan-in / cancellation / channel 测试。
+  - 进展（Issue #51）：已按实测选定「一次性单帧执行专用路径」，新增 opt-in `Runtime::run_single_frame` / `run_single`（默认路径不变，回滚=不调用）。同环境 Linux aarch64 Release A/B 已归档到 `benchmarks/baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json`（配对差值 201/201 全为正，median 0.131–0.149 ms → ~3 µs；空算子控制，非模型延迟）。**Mac mini A/B 与 P0-01 传输基线仍缺失**，故本项不勾选；Mac 复测归 P0-01/P0-05。
 
 - [ ] **P0-05｜补测端到端变化与模型加载开销**
   - 复跑 `bench-detect-yolov8 ... 30 5`，对照基线 28.9208 ms 总均值和各阶段耗时，观察优化是不是实际改善了文件到框的时间。
   - 另行统计 cold start：磁盘加载、ORT Session 建立、Graph 编译；**不要混入已预热单张延迟**。
+  - 已交付测量与对照门槛（Issue #52）：`bench-detect-yolov8` 新增预热前的 `cold_start_ms`（`model_disk_read_ms` / `onnx_session_create_ms` / `graph_compile_ms` / `total_cold_start_ms`），并提供 `scripts/compare-yolov8-baseline.py` 逐阶段对照既有基线；仍待维护者在 Mac Release 补录实测数据后勾选。
   - 如果将目标改成视频/FPS，需另建真实持续流入的数据源与稳态吞吐测试，不能把 `1000 / mean_ms` 称为实测实时帧率。
 
 ## P1 — 独立推理正确性与检测精度
@@ -62,6 +68,7 @@
   - 使用独立的 Python/Ultralytics 或参考工具链，分别固定**原始 ONNX logits/boxes**和**post-NMS class/score/原图 xyxy**；清楚说明若双方共用 ORT，它只是独立前后处理实现，**不是独立 ONNX 内核算子 oracle**。
   - 鉴于当前 Rust `image::FilterType::Triangle` 与 OpenCV `INTER_LINEAR` 可能存在差异，需要做像素级输入误差与 box/score 容差分析，不能默认逐元素相等。
   - **验收**：源码、版本、许可证、模型/图像 SHA、环境和阈值可追踪；对 score、box、class 的数值差异有自动化报告；无隐式放宽阈值。
+  - 进行中（PR）：独立 Python/ONNX Runtime 参考管线、f32 原始张量 trace、对比脚本与 CI 同机对照已实现；首次同机 Rust trace 数值报告待 CI 运行（见 `docs/yolov8n-reference-comparison.md`），因此暂不勾选。
 
 - [ ] **P1-02｜带标注的数据集与 mAP**
   - 选择许可和再分发范围清楚的标注子集；校验下载 SHA、类别映射、图像数、标注格式。
@@ -74,18 +81,19 @@
   - 明确像素插值差异、原图坐标取整策略、COCO80 类别表、Raw YOLOv8 单输出数据布局。
   - **验收**：代码与 fixture 覆盖异常路径，类型/内存边界保持安全；支持格式只限实际验证的范围。
 
-- [ ] **P1-04｜真实模型合同与授权**
+- [x] **P1-04｜真实模型合同与授权**
   - 当前演示模型来自 `webml/yolov8n`；模型权重有 **AGPL-3.0** 合规义务，`bus.jpg` 为外部第三方素材。
   - 文档应持续明确第三方来源、SHA、不可擅自当成商用授权、不随仓库 vendoring 模型。
   - **验收**：许可证核查清单及发布合规说明，避免“可下载”被写成“可自由商用”。
+  - **已交付**：`docs/licensing.md`（核查清单 + 发布合规 + AGPL-3.0 义务 + 再分发边界）、`third_party/asset-manifest.json`（机器可读清单）、`scripts/verify_licensing.py`（CI 门禁，校验清单/脚本/文档三方一致）。
 
 ## P2 — Runtime / FlowUnit 真正产品化
 
-- [ ] **P2-01｜流式 API**：从有限批次 `run_plan(Vec<Value>)` 进化为可持续 ingest、bounded ingress/egress、显式完成/关闭、frame ID、Backpressure 的流式接口。先补取消与停止生命周期用例。
+- [x] **P2-01｜流式 API**：`Runtime::open_stream` 提供可持续 ingest 的 `StreamSession`——bounded ingress/egress（队列满即向上游回压）、会话分配的 frame ID（同一帧在所有终端端口一致）、显式 `finish`/`close`/`cancel` 生命周期与协作式取消。持续 ingest 端到端、取消/停止生命周期、ingress 与 egress 两级背压均有集成用例。**边界**：仍为单源静态 DAG，无窗口 join/多源；第三方 FlowUnit 阻塞在 `process` 内部不可强制终止，worker 隔离与池化属 P2-02；会话不承诺长期运行的资源回收。
 - [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：当前仅**一进一出、f32**；待扩展多输入/输出、动态 shape、其他 dtype、设备 Provider，所有扩展必须有模型和跨平台测试。不要先声称支持 SSD/Segmentation 等多输出模型。
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
-- [ ] **P2-05｜版本/兼容**：为原生 Graph JSON Schema、可选的 DOT/TOML 读取、FlowUnit Rust API、未来 C ABI 设计清楚的版本边界；**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力。
+- [x] **P2-05｜版本/兼容**：原生 Graph JSON Schema `0.1`、legacy DOT/TOML 只读子集 `0.1`、FlowUnit Rust API `0.1` 的版本与稳定级别已在 [versioning.md](versioning.md) 文档化，并通过 `modelbox compatibility --json` 机读输出与 `tests/compatibility.rs` 校验；C ABI 仅为 v0.5 规划（`c_abi_version = null`），**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力（`cpp_abi_binary_compatible = false`）。
 - [ ] **P2-06｜构建/CI 保障**：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
 
 ## P3 — v0.3+ 中长期方向（未开始，不在当前阶段冒称实现）
@@ -104,6 +112,7 @@
 - [x] **PR #22–#23**：同 ONNX Session Graph/Direct 配对实验，Mac `direct=18.711353 ms`、`graph=20.215028 ms`，差 **1.503675 ms（8.04%）**，21 个差值全为正，模型输出最大元素差 0；建立 4.9152 MB 无模型传输控制。
 - [x] **PR #24**：对 Owned Graph/Direct identity 加入 **buffer pointer 不变**断言及单元测试，证明该控制路径不会悄悄复制大输入；**不代表 ORT 内部零拷贝**。
 - [x] 已核对 `main@22f0e129270b`、GitHub Actions run `38107754576`：跨平台 **5/5** 全部成功。
+- [x] **Issue #56（P1-04）**：许可证核查清单 `docs/licensing.md` + 机器可读 `third_party/asset-manifest.json` + CI 校验 `scripts/verify_licensing.py`；明确 AGPL-3.0 义务、再分发禁止项与“可下载 ≠ 可自由商用”。
 
 ## 新窗口开发协作规则 / Definition of Done
 
