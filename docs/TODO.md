@@ -30,7 +30,7 @@
       > yolo-transport-release.json
     ```
   - 核对 `profile=release`、`input_tensor_bytes=4915200`、`measured_pairs=21`、`warmup_pairs=5`、`onnx_model_loaded=false`、`output_matches_input_exactly=true`、`graph_tensor_buffer_reused=true` 和 `direct_tensor_buffer_reused=true`。
-  - **验收**：保存实际 min/mean/p50/p95/max、21 组配对差值；归档为有来源的 `benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-owned-transport-release.json`（如实使用测量日期），记录 CPU SoC、macOS、`rustc -Vv`、电源/负载环境等**实际获得的**信息；不得杜撰缺失字段。可用 `python3 scripts/capture-yolov8-transport-macos.py --verify-only <archive>` 在任意机器复核归档契约。
+  - **验收**：保存实际 min/mean/p50/p95/max、21 组配对差值；归档为有来源的 `benchmarks/baselines/<实测日期>-macos-arm64-yolov8n-owned-transport-release.json`（如实使用测量日期），记录 CPU SoC、macOS、`rustc -Vv`、电源/负载环境等**实际获得的**信息；不得杜撰缺失字段（任一探针失败会以 `null` 记录并导致归档校验失败）。可用 `python3 scripts/capture-yolov8-transport-macos.py --verify-only <archive>` 在任意机器复核归档契约。
   - **解释边界**：这是没有 ONNX 算子的 3 节点 `tensor.input → bench.tensor_identity → tensor.output` 控制，不能直接从真实模型的 1.5037 ms 差距中相减，声称得到“纯调度”开销。
 
 - [ ] **P0-02｜复测 Graph 与 Direct 的 21 组同 Session 配对**
