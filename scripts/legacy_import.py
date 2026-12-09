@@ -18,9 +18,15 @@ class LegacyImportError(ValueError):
 IDENT = r"[A-Za-z_][A-Za-z0-9_-]*"
 DOT_HEAD = re.compile(r"^\s*digraph\s+(" + IDENT + r")\s*\{(.*)\}\s*$", re.S | re.I)
 NODE = re.compile(r"^(" + IDENT + r")\s*\[(.*)\]\s*$", re.S)
+GRAPH_DEFAULT = re.compile(r"^node\s*\[(.*)\]\s*$", re.S | re.I)
 ENDPOINT = r"(" + IDENT + r")(?::(" + IDENT + r"))?"
 EDGE = re.compile(r"^" + ENDPOINT + r"\s*->\s*" + ENDPOINT + r"$")
 ATTRIBUTE = re.compile(r"^([A-Za-z_][\w-]*)\s*=\s*(.+)$", re.S)
+
+# A graph-level `node [...]` default may only carry inert presentation keys.
+# Any semantic default (device/deviceid/flowunit/config, ...) would change
+# execution semantics and must fail closed instead of being silently dropped.
+GRAPH_DEFAULT_DECORATIVE = frozenset({"shape", "style", "label"})
 
 # Explicit migration allowlist. New native FlowUnits must be reviewed before
 # being added; legacy CPU plugin ABI is not compatible with Rust FlowUnit.
@@ -100,6 +106,18 @@ def _parse_attrs(source):
     return attrs
 
 
+def _graph_default_attrs(statement):
+    match = GRAPH_DEFAULT.fullmatch(statement)
+    if not match:
+        raise LegacyImportError(f"unsupported DOT statement: {statement}")
+    return _parse_attrs(match.group(1))
+
+
+def _unsupported_graph_defaults(statement):
+    attrs = _graph_default_attrs(statement)
+    return sorted(set(attrs) - GRAPH_DEFAULT_DECORATIVE)
+
+
 def _read_graph_text(text, filename):
     """Return the DOT text and an optional explicit queue_capacity."""
     if filename.lower().endswith(".dot"):
@@ -139,8 +157,12 @@ def convert_legacy(text, filename):
     node_contracts = {}
     edges = []
     for statement in records:
-        if statement.startswith("node ") and statement.endswith("]"):
-            # Graph-level default node statement, e.g. `node [shape=Mrecord]`.
+        if GRAPH_DEFAULT.fullmatch(statement):
+            unsupported = _unsupported_graph_defaults(statement)
+            if unsupported:
+                raise LegacyImportError(
+                    f"graph-level default node attributes carry semantics: {unsupported}"
+                )
             continue
         if "->" in statement:
             match_edge = EDGE.fullmatch(statement)
@@ -311,9 +333,17 @@ def analyze_legacy(text, filename):
                 issue("dot_syntax", "malformed DOT statement delimiters or quoting")
             seen = set()
             for statement in statements:
-                if statement.startswith("node ") and statement.endswith("]"):
-                    # Graph-level defaults such as `node [shape=Mrecord]` carry no
-                    # executable semantics for the Rust graph and are skipped.
+                if GRAPH_DEFAULT.fullmatch(statement):
+                    try:
+                        unsupported = _unsupported_graph_defaults(statement)
+                    except LegacyImportError as error:
+                        issue("unsupported_graph_defaults", str(error))
+                        continue
+                    if unsupported:
+                        issue(
+                            "unsupported_graph_defaults",
+                            f"graph-level default node attributes carry semantics: {unsupported}",
+                        )
                     continue
                 if "->" in statement:
                     match_edge = EDGE.fullmatch(statement)
@@ -410,9 +440,18 @@ def normalize_legacy(text, filename):
     declarations = {}
     raw_edges = []
     graph_defaults = []
+    graph_default_blockers = []
     for statement in _split(body, ";\n\r"):
-        if statement.startswith("node ") and statement.endswith("]"):
-            graph_defaults.append(statement)
+        if GRAPH_DEFAULT.fullmatch(statement):
+            unsupported = _unsupported_graph_defaults(statement)
+            if unsupported:
+                graph_default_blockers.append({
+                    "node_id": None,
+                    "code": "unsupported_graph_defaults",
+                    "detail": f"graph-level default node attributes carry semantics: {unsupported}",
+                })
+            else:
+                graph_defaults.append(statement)
             continue
         if "->" in statement:
             match_edge = EDGE.fullmatch(statement)
@@ -432,7 +471,7 @@ def normalize_legacy(text, filename):
         raise LegacyImportError("legacy graph needs declared nodes and explicit edges")
 
     normalized = {}
-    blockers = []
+    blockers = list(graph_default_blockers)
     for node_id, attrs in declarations.items():
         kind = attrs.get("type")
         device = attrs.get("device", "cpu")
@@ -626,7 +665,7 @@ def export_legacy(graph):
         mapping = _RUST_TO_LEGACY.get(unit)
         if mapping is None:
             raise LegacyImportError(f"flowunit {unit!r} has no reviewed legacy mapping")
-        attrs = [f"type=flowunit", f"flowunit={mapping['legacy_name']}", "device=cpu", "deviceid=0"]
+        attrs = ["type=flowunit", f"flowunit={mapping['legacy_name']}", "device=cpu", "deviceid=0"]
         if config not in (None, {}):
             if not isinstance(config, dict):
                 raise LegacyImportError(f"config at {node_id} must be an object or null")

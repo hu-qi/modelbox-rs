@@ -45,6 +45,32 @@ class LegacyImportTests(unittest.TestCase):
         with self.assertRaisesRegex(legacy.LegacyImportError, "non-CPU device"):
             legacy.convert_legacy(dot, "gpu.dot")
 
+    def test_graph_level_semantic_defaults_fail_closed(self):
+        dot = "digraph gpu { node [device=cuda]; input1[type=input]; x[type=flowunit,flowunit=text.uppercase]; out1[type=output]; input1 -> x:in; x:out -> out1; }"
+        with self.assertRaisesRegex(legacy.LegacyImportError, "graph-level default"):
+            legacy.convert_legacy(dot, "gpu.dot")
+
+    def test_graph_level_decorative_defaults_are_accepted(self):
+        dot = 'digraph demo { node [shape=Mrecord, style=filled, label="frames"]; input1[type=input]; x[type=flowunit,flowunit=text.uppercase]; out1[type=output]; input1 -> x:in; x:out -> out1; }'
+        graph, _ = legacy.convert_legacy(dot, "demo.dot")
+        self.assertEqual(len(graph["nodes"]), 3)
+
+    def test_preflight_and_normalize_report_semantic_graph_defaults(self):
+        dot = "digraph gpu { node [device=cuda]; input1[type=input]; x[type=flowunit,flowunit=text.uppercase]; out1[type=output]; input1 -> x:in; x:out -> out1; }"
+        report = legacy.analyze_legacy(dot, "gpu.dot")
+        self.assertFalse(report["candidate_convertible"])
+        self.assertIn(
+            "unsupported_graph_defaults",
+            {issue["code"] for issue in report["issues"]},
+        )
+        graph, report = legacy.normalize_legacy(dot, "gpu.dot")
+        self.assertEqual(report["migration_status"], "blocked")
+        self.assertIn(
+            "unsupported_graph_defaults",
+            {blocker["code"] for blocker in report["blockers"]},
+        )
+        self.assertEqual(len(graph["nodes"]), 3)
+
     def test_unknown_config_is_not_dropped(self):
         dot = "digraph untested { src[type=input]; x[type=flowunit,flowunit=text.uppercase,unsafe_option=1]; sink[type=output]; src -> x:in; x:out -> sink; }"
         with self.assertRaisesRegex(legacy.LegacyImportError, "unsupported FlowUnit options"):
