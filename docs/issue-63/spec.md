@@ -27,9 +27,9 @@
 
 ## 验收
 
-- [ ] `car_detection` 迁移返回明确 `migration_status` 与逐节点 blockers。
-- [ ] 支持子集 legacy 导出 → 再导入后，name/queue_capacity/nodes/edges/
+- [x] `car_detection` 迁移返回明确 `migration_status` 与逐节点 blockers。
+- [x] 支持子集 legacy 导出 → 再导入后，name/queue_capacity/nodes/edges/
       config 深度相等（lossless）。
-- [ ] `examples/car_detection_video_pipeline.json` 通过 Rust `validate` 与
+- [x] `examples/car_detection_video_pipeline.json` 通过 Rust `validate` 与
       `run-value`，3 帧 CPU Buffer 输出与输入逐帧一致。
-- [ ] Python 单元测试、Rust 测试、Studio bridge 契约测试通过。
+- [x] Python 单元测试、Rust 测试、Studio bridge 契约测试通过。
