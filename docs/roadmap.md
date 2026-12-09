@@ -40,7 +40,7 @@
 - [x] Real Mac mini Release stage baseline: 28.9208 ms mean file→YOLOv8n detections (30 timed frames, 5 warmups), with stage shares and strict timing reconciliation archived.
 - [x] Mac mini Release paired direct ONNX FlowUnit vs Graph: 21 shared-session pairs, 18.7114 vs 20.2150 ms mean, +1.5037 ms (8.04%) Graph gap; identical 705,600-value model output.
 - [x] Separate same-sized owned-identity Graph transport benchmark to quantify model-free worker/channel/capture control (not subtraction-ready scheduler attribution).
-- [ ] Measure the identity transport control in Mac Release; then decide whether persistent worker reuse or a specialized single-image path is warranted.
+- [ ] Measure the identity transport control in Mac Release via `scripts/capture-yolov8-transport-macos.py` (contract-gated capture + provenance archive); then decide whether persistent worker reuse or a specialized single-image path is warranted.
 - [ ] Independent operator-level inference oracle and labeled detection dataset mAP baseline.
 
 
