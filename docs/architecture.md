@@ -25,9 +25,48 @@ A small, testable CPU-first execution engine which preserves the design value of
 - Rust trait objects are a **source-compatible Rust extension API**, not a stable shared-library ABI.
 - No claim of cross-device zero-copy or original ModelBox plugin compatibility.
 
+## Streaming session (P2-01)
+
+`Runtime::open_stream(plan, StreamOptions)` keeps the same one-thread-per-node and
+bounded-per-edge pipeline but replaces the finite source batch with a bounded
+**ingress** queue and terminal capture with a bounded **egress** queue:
+
+~~~text
+caller --ingest--> [bounded ingress] --> source worker --> bounded edges --> terminal workers
+       --> [bounded egress] --> caller (next_frame)
+~~~
+
+- Both queues are finite and configurable (`ingress_capacity`, `egress_capacity`,
+  1..=65536, default 16). A full ingress queue blocks `ingest`; a caller that stops
+  consuming fills egress, blocks terminal workers, and that backpressure propagates
+  upstream to `ingest`. There is no unbounded buffering in this path.
+- The session owns a monotonic `FrameId` (from 1) per ingested frame. One frame
+  carries the same id on every terminal port, so results are correlatable
+  end-to-end. An id is reserved only after the source type and closed-session
+  checks pass: a frame rejected by those checks consumes no id. Once a frame has
+  entered the bounded send loop its id is already reserved, so a frame rejected
+  there for any reason (`ingest_timeout` expiration, session cancellation, or a
+  disconnected ingress) consumes one id; identifiers are increasing but not
+  necessarily gapless.
+- Lifecycle is explicit: `finish` closes the input, drains while workers converge
+  (draining must interleave with joining, otherwise a full egress queue deadlocks),
+  joins every worker and returns a `StreamSummary`; `close`/`cancel(reason)` signal
+  the shared cancellation atomic, abandon in-flight terminal frames, join and
+  report the cancelled summary. Terminal state is sticky: repeating `finish`/`close`
+  returns the recorded outcome instead of joining again.
+- `ingest` and `next_frame` take `&self`, so one session can be shared by a
+  producer and a consumer thread; `finish`/`close` take `&mut self`.
+- A FlowUnit panic is caught per worker and recorded as a node-scoped error: it
+  signals cancellation immediately and surfaces through `next_frame*`/`finish`/
+  `close` with the failing node id, rather than only after the worker join.
+- Boundaries: still exactly one source, static DAG, one frame per sequence per
+  edge, no windowed join or multi-source semantics. A third-party FlowUnit blocked
+  inside `process` cannot be interrupted, so `close` waits for that call to return;
+  worker isolation, pooling and long-running resource reclamation remain P2-02.
+
 ## Operational boundaries
 
-This version materializes all input frames before execution and all captured output frames after execution. It is not a zero-copy streaming system. A worker per node is chosen for correctness and clarity, not scaling to thousands of nodes. Backpressure bounds edge queues, but not source batch storage or returned outputs.
+The finite-batch path (`run_plan`) materializes all input frames before execution and all captured output frames after execution, and its backpressure bounds edge queues but not source batch storage or returned outputs. The streaming session (P2-01) materializes neither: it ingests frames one at a time and bounds the whole caller-to-caller path (ingress, edges, egress). It is not a zero-copy streaming system. A worker per node is chosen for correctness and clarity, not scaling to thousands of nodes.
 
 There is no forced thread termination. A third-party FlowUnit which blocks indefinitely inside process cannot currently be cancelled. Device isolation, worker supervision, and process-level recovery are future milestones.
 

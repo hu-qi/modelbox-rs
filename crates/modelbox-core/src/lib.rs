@@ -8,6 +8,7 @@ mod error;
 mod flow_unit;
 mod graph;
 mod runtime;
+mod stream;
 mod value;
 
 #[cfg(feature = "onnx")]
@@ -23,6 +24,7 @@ pub use runtime::{
     EdgeChannelProfile, EdgeDeliveryEvent, EdgeTracedRun, NodeProfile, NodeTransportProfile,
     ProfiledRun, RunResult, Runtime, TraceEvent, TracedRun, TransportProfiledRun,
 };
+pub use stream::{FrameId, StreamFrame, StreamOptions, StreamSession, StreamSummary};
 pub use value::{DataType, TensorF32, Value};
 
 pub type Result<T> = std::result::Result<T, FlowError>;

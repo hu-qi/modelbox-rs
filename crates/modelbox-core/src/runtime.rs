@@ -7,6 +7,7 @@ use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, SendTimeoutError, S
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
+use crate::stream::{FrameId, StreamFrame, StreamOptions, StreamSession};
 use crate::{ExecutionPlan, FlowError, FlowRegistry, FlowUnit, GraphSpec, Result, Value};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -23,10 +24,22 @@ pub struct Runtime {
 }
 
 #[derive(Clone)]
-struct Frame {
-    sequence: usize,
-    value: Value,
+pub(crate) struct Frame {
+    pub(crate) sequence: usize,
+    pub(crate) value: Value,
     attempt: Option<EdgeAttempt>,
+}
+
+impl Frame {
+    /// Ingress frame for a streaming session: the session owns the sequence
+    /// number, which becomes the frame's public `FrameId`.
+    pub(crate) fn from_stream(sequence: usize, value: Value) -> Self {
+        Self {
+            sequence,
+            value,
+            attempt: None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -36,21 +49,23 @@ struct EdgeAttempt {
 }
 
 #[derive(Clone)]
-struct EdgeSender {
-    channel: Sender<Frame>,
-    index: usize,
+pub(crate) struct EdgeSender {
+    pub(crate) channel: Sender<Frame>,
+    pub(crate) index: usize,
 }
 
 #[derive(Clone)]
-struct EdgeReceiver {
-    channel: Receiver<Frame>,
-    index: usize,
+pub(crate) struct EdgeReceiver {
+    pub(crate) channel: Receiver<Frame>,
+    pub(crate) index: usize,
 }
 
-type Captures = Arc<Mutex<BTreeMap<String, Vec<Frame>>>>;
-type FirstError = Arc<Mutex<Option<FlowError>>>;
-type ProfileStore = Arc<Mutex<BTreeMap<String, NodeProfile>>>;
-type TransportStore = Arc<Mutex<BTreeMap<String, NodeTransportProfile>>>;
+pub(crate) type Captures = Arc<Mutex<BTreeMap<String, Vec<Frame>>>>;
+pub(crate) type FirstError = Arc<Mutex<Option<FlowError>>>;
+/// Terminal-port senders of a streaming session, keyed by `node.port`.
+pub(crate) type EgressStore = Arc<BTreeMap<String, Sender<StreamFrame>>>;
+pub(crate) type ProfileStore = Arc<Mutex<BTreeMap<String, NodeProfile>>>;
+pub(crate) type TransportStore = Arc<Mutex<BTreeMap<String, NodeTransportProfile>>>;
 const MAX_TRACE_EVENTS: usize = 4096;
 const MAX_EDGE_DELIVERIES: usize = 4096;
 
@@ -127,7 +142,7 @@ struct EdgeTraceBuffer {
     dropped_deliveries: usize,
 }
 
-struct EdgeCollector {
+pub(crate) struct EdgeCollector {
     origin: Instant,
     buffer: Mutex<EdgeTraceBuffer>,
 }
@@ -192,7 +207,7 @@ impl EdgeCollector {
     }
 }
 
-type EdgeStore = Arc<EdgeCollector>;
+pub(crate) type EdgeStore = Arc<EdgeCollector>;
 
 /// A bounded per-frame FlowUnit process interval (monotonic clock, not wall time).
 /// Events contain no input/output payloads or tensor contents.
@@ -218,7 +233,7 @@ struct TraceBuffer {
     dropped_events: usize,
 }
 
-struct TraceCollector {
+pub(crate) struct TraceCollector {
     origin: Instant,
     buffer: Mutex<TraceBuffer>,
 }
@@ -234,9 +249,9 @@ impl TraceCollector {
     }
 }
 
-type TraceStore = Arc<TraceCollector>;
+pub(crate) type TraceStore = Arc<TraceCollector>;
 
-fn remember_error(errors: &FirstError, cancelled: &AtomicBool, error: FlowError) {
+pub(crate) fn remember_error(errors: &FirstError, cancelled: &AtomicBool, error: FlowError) {
     let mut guard = errors.lock().expect("error mutex poisoned");
     if guard.is_none() {
         *guard = Some(error);
@@ -339,8 +354,36 @@ fn send_frame(
     result
 }
 
+/// Streaming sessions deliver terminal frames into a bounded egress queue.
+/// A full queue blocks the terminal worker, which propagates backpressure to
+/// the whole pipeline. Cancellation abandons the frame instead of failing.
+fn send_terminal(
+    sender: &Sender<StreamFrame>,
+    mut pending: StreamFrame,
+    cancelled: &AtomicBool,
+) -> Result<()> {
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        match sender.send_timeout(pending, Duration::from_millis(20)) {
+            Ok(()) => return Ok(()),
+            Err(SendTimeoutError::Timeout(frame)) => pending = frame,
+            Err(SendTimeoutError::Disconnected(_)) => {
+                if cancelled.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                return Err(FlowError::Execution(
+                    "stream egress consumer disconnected unexpectedly".to_owned(),
+                ));
+            }
+        }
+    }
+}
+
 struct DispatchContext<'a> {
     captures: &'a Captures,
+    egress: Option<&'a EgressStore>,
     cancelled: &'a AtomicBool,
     transport: Option<&'a TransportStore>,
     edge_store: Option<&'a EdgeStore>,
@@ -405,45 +448,82 @@ fn dispatch(
             )?;
         } else {
             let key = format!("{node_id}.{}", port.name);
-            context
-                .captures
-                .lock()
-                .expect("capture mutex poisoned")
-                .entry(key)
-                .or_default()
-                .push(Frame {
-                    sequence,
-                    value,
-                    attempt: None,
-                });
+            match context.egress.and_then(|egress| egress.get(&key)) {
+                Some(sender) => send_terminal(
+                    sender,
+                    StreamFrame {
+                        frame_id: FrameId(sequence as u64),
+                        port: key,
+                        value,
+                    },
+                    context.cancelled,
+                )?,
+                None => context
+                    .captures
+                    .lock()
+                    .expect("capture mutex poisoned")
+                    .entry(key)
+                    .or_default()
+                    .push(Frame {
+                        sequence,
+                        value,
+                        attempt: None,
+                    }),
+            }
         }
     }
     Ok(())
 }
 
-struct Worker {
-    node_id: String,
-    unit: Arc<dyn FlowUnit>,
-    config: JsonValue,
-    inputs: Vec<EdgeReceiver>,
-    outputs: Vec<Vec<EdgeSender>>,
-    source_values: Option<Vec<Value>>,
-    captures: Captures,
-    cancelled: Arc<AtomicBool>,
-    profile: Option<ProfileStore>,
-    trace: Option<TraceStore>,
-    transport: Option<TransportStore>,
-    edge_store: Option<EdgeStore>,
+pub(crate) struct Worker {
+    pub(crate) node_id: String,
+    pub(crate) unit: Arc<dyn FlowUnit>,
+    pub(crate) config: JsonValue,
+    pub(crate) inputs: Vec<EdgeReceiver>,
+    pub(crate) outputs: Vec<Vec<EdgeSender>>,
+    /// Finite-batch source payload; mutually exclusive with `source_stream`.
+    pub(crate) source_values: Option<Vec<Value>>,
+    /// Streaming ingress; the session assigns frame sequences before sending.
+    pub(crate) source_stream: Option<Receiver<Frame>>,
+    pub(crate) captures: Captures,
+    pub(crate) egress: Option<EgressStore>,
+    pub(crate) cancelled: Arc<AtomicBool>,
+    pub(crate) profile: Option<ProfileStore>,
+    pub(crate) trace: Option<TraceStore>,
+    pub(crate) transport: Option<TransportStore>,
+    pub(crate) edge_store: Option<EdgeStore>,
 }
 
 impl Worker {
-    fn execute(self) -> Result<()> {
+    pub(crate) fn execute(self) -> Result<()> {
         let context = DispatchContext {
             captures: &self.captures,
+            egress: self.egress.as_ref(),
             cancelled: self.cancelled.as_ref(),
             transport: self.transport.as_ref(),
             edge_store: self.edge_store.as_ref(),
         };
+        if let Some(receiver) = self.source_stream {
+            loop {
+                if self.cancelled.load(Ordering::Acquire) {
+                    break;
+                }
+                let frame = match receiver.recv_timeout(Duration::from_millis(20)) {
+                    Ok(frame) => frame,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                };
+                dispatch(
+                    &self.node_id,
+                    self.unit.as_ref(),
+                    frame.sequence,
+                    vec![frame.value],
+                    &self.outputs,
+                    &context,
+                )?;
+            }
+            return Ok(());
+        }
         if let Some(values) = self.source_values {
             for (sequence, value) in values.into_iter().enumerate() {
                 if self.cancelled.load(Ordering::Acquire) {
@@ -536,6 +616,37 @@ impl Worker {
         }
         Ok(())
     }
+}
+
+pub(crate) type Inbound = Vec<Vec<Option<EdgeReceiver>>>;
+pub(crate) type Outbound = Vec<Vec<Vec<EdgeSender>>>;
+
+/// One bounded channel per graph edge. Both the finite-batch runtime and the
+/// streaming session use this wiring so backpressure semantics stay identical.
+pub(crate) fn wire_channels(plan: &ExecutionPlan) -> (Inbound, Outbound) {
+    let mut inbound: Inbound = plan
+        .nodes
+        .iter()
+        .map(|node| vec![None; node.unit.inputs().len()])
+        .collect();
+    let mut outbound: Outbound = plan
+        .nodes
+        .iter()
+        .map(|node| vec![Vec::new(); node.unit.outputs().len()])
+        .collect();
+
+    for (index, edge) in plan.edges.iter().enumerate() {
+        let (sender, receiver) = bounded(plan.queue_capacity);
+        inbound[edge.to_node][edge.to_port] = Some(EdgeReceiver {
+            channel: receiver,
+            index,
+        });
+        outbound[edge.from_node][edge.from_port].push(EdgeSender {
+            channel: sender,
+            index,
+        });
+    }
+    (inbound, outbound)
 }
 
 impl Runtime {
@@ -686,6 +797,24 @@ impl Runtime {
         self.run_plan_inner(plan, values, None, None, None, None)
     }
 
+    /// Open a long-lived streaming session over an already compiled plan.
+    ///
+    /// Workers start immediately; the returned session owns a bounded ingress
+    /// queue, a bounded egress queue, and explicit finish/close lifecycle.
+    pub fn open_stream(
+        &self,
+        plan: &ExecutionPlan,
+        options: StreamOptions,
+    ) -> Result<StreamSession> {
+        StreamSession::open(plan, options)
+    }
+
+    /// Compile `spec` and open a streaming session over it.
+    pub fn stream(&self, spec: &GraphSpec, options: StreamOptions) -> Result<StreamSession> {
+        let plan = self.compile(spec)?;
+        StreamSession::open(&plan, options)
+    }
+
     fn run_plan_inner(
         &self,
         plan: &ExecutionPlan,
@@ -716,28 +845,7 @@ impl Runtime {
             }
         }
 
-        let mut inbound: Vec<Vec<Option<EdgeReceiver>>> = plan
-            .nodes
-            .iter()
-            .map(|node| vec![None; node.unit.inputs().len()])
-            .collect();
-        let mut outbound: Vec<Vec<Vec<EdgeSender>>> = plan
-            .nodes
-            .iter()
-            .map(|node| vec![Vec::new(); node.unit.outputs().len()])
-            .collect();
-
-        for (index, edge) in plan.edges.iter().enumerate() {
-            let (sender, receiver) = bounded(plan.queue_capacity);
-            inbound[edge.to_node][edge.to_port] = Some(EdgeReceiver {
-                channel: receiver,
-                index,
-            });
-            outbound[edge.from_node][edge.from_port].push(EdgeSender {
-                channel: sender,
-                index,
-            });
-        }
+        let (mut inbound, mut outbound) = wire_channels(plan);
 
         std::thread::scope(|scope| {
             let mut handles = Vec::with_capacity(plan.nodes.len());
@@ -758,7 +866,9 @@ impl Runtime {
                     } else {
                         None
                     },
+                    source_stream: None,
                     captures: Arc::clone(&captures),
+                    egress: None,
                     cancelled: Arc::clone(&cancelled),
                     profile: profile.clone(),
                     trace: trace.clone(),
