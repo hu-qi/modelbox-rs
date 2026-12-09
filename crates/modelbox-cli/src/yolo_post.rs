@@ -225,7 +225,7 @@ pub(crate) fn run(args: Vec<String>) -> modelbox_core::Result<()> {
 mod tests {
     use modelbox_core::TensorF32;
 
-    use super::{decode, overlap, parse_output};
+    use super::{decode, overlap, parse_output, MAX_CANDIDATES};
 
     fn fixture() -> TensorF32 {
         TensorF32::new(
@@ -290,5 +290,95 @@ mod tests {
         });
         assert_eq!(parse_output(&wrapped.to_string()).unwrap(), fixture());
         assert!(parse_output("{}").is_err());
+    }
+
+    #[test]
+    fn empty_output_returns_no_detections() {
+        assert!(decode(&fixture(), 640, 640, 0.95, 0.5, 10)
+            .unwrap()
+            .is_empty());
+
+        let zero_area = TensorF32::new(vec![1, 5, 1], vec![10.0, 10.0, 0.0, 5.0, 0.9]).unwrap();
+        assert!(decode(&zero_area, 640, 640, 0.25, 0.5, 10)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn keeps_confidence_equal_to_threshold_and_drops_lower_values() {
+        let tensor = TensorF32::new(
+            vec![1, 5, 2],
+            vec![
+                100.0, 300.0, // center x
+                100.0, 300.0, // center y
+                20.0, 20.0, // width
+                20.0, 20.0, // height
+                0.25, 0.2499, // class 0 confidence
+            ],
+        )
+        .unwrap();
+        let kept = decode(&tensor, 640, 640, 0.25, 0.5, 10).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].anchor, 0);
+    }
+
+    #[test]
+    fn honors_iou_zero_and_one_limits() {
+        let stacked = TensorF32::new(
+            vec![1, 5, 2],
+            vec![100.0, 100.0, 100.0, 100.0, 50.0, 50.0, 50.0, 50.0, 0.9, 0.8],
+        )
+        .unwrap();
+        assert_eq!(decode(&stacked, 640, 640, 0.25, 0.0, 10).unwrap().len(), 1);
+        assert_eq!(decode(&stacked, 640, 640, 0.25, 1.0, 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn single_class_layout_works_and_candidate_count_is_bounded() {
+        let one_class = TensorF32::new(vec![1, 5, 1], vec![100.0, 100.0, 20.0, 20.0, 0.9]).unwrap();
+        let detections = decode(&one_class, 640, 640, 0.25, 0.5, 10).unwrap();
+        assert_eq!(detections.len(), 1);
+        assert_eq!(detections[0].class_id, 0);
+
+        let too_many = TensorF32::new(
+            vec![1, 5, MAX_CANDIDATES + 1],
+            vec![0.0; 5 * (MAX_CANDIDATES + 1)],
+        )
+        .unwrap();
+        assert!(decode(&too_many, 640, 640, 0.25, 0.5, 10).is_err());
+    }
+
+    #[test]
+    fn clips_boxes_to_canvas_and_drops_degenerate_boxes() {
+        let clipped = TensorF32::new(vec![1, 5, 1], vec![0.0, 0.0, 20.0, 20.0, 0.9]).unwrap();
+        let output = decode(&clipped, 10, 10, 0.25, 0.5, 10).unwrap();
+        assert_eq!(output[0].xyxy, [0.0, 0.0, 10.0, 10.0]);
+
+        let outside = TensorF32::new(vec![1, 5, 1], vec![100.0, 100.0, 20.0, 20.0, 0.9]).unwrap();
+        assert!(decode(&outside, 10, 10, 0.25, 0.5, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_non_finite_thresholds() {
+        assert!(decode(&fixture(), 640, 640, f32::NAN, 0.5, 10).is_err());
+        assert!(decode(&fixture(), 640, 640, 0.25, f32::NAN, 10).is_err());
+        assert!(decode(&fixture(), 640, 640, f32::INFINITY, 0.5, 10).is_err());
+        assert!(decode(&fixture(), 16_385, 640, 0.25, 0.5, 10).is_err());
+    }
+
+    #[test]
+    fn rejects_corrupt_and_mis_shaped_output_json() {
+        assert!(parse_output("").is_err());
+        assert!(parse_output("not json").is_err());
+        assert!(parse_output(r#"{"outputs":{}}"#).is_err());
+        let wrong_type = serde_json::json!({
+            "outputs": {
+                "result.out": [{
+                    "type": "tensor_u8",
+                    "value": fixture()
+                }]
+            }
+        });
+        assert!(parse_output(&wrong_type.to_string()).is_err());
     }
 }
