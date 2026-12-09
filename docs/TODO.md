@@ -74,10 +74,11 @@
   - 明确像素插值差异、原图坐标取整策略、COCO80 类别表、Raw YOLOv8 单输出数据布局。
   - **验收**：代码与 fixture 覆盖异常路径，类型/内存边界保持安全；支持格式只限实际验证的范围。
 
-- [ ] **P1-04｜真实模型合同与授权**
+- [x] **P1-04｜真实模型合同与授权**
   - 当前演示模型来自 `webml/yolov8n`；模型权重有 **AGPL-3.0** 合规义务，`bus.jpg` 为外部第三方素材。
   - 文档应持续明确第三方来源、SHA、不可擅自当成商用授权、不随仓库 vendoring 模型。
   - **验收**：许可证核查清单及发布合规说明，避免“可下载”被写成“可自由商用”。
+  - **已交付**：`docs/licensing.md`（核查清单 + 发布合规 + AGPL-3.0 义务 + 再分发边界）、`third_party/asset-manifest.json`（机器可读清单）、`scripts/verify_licensing.py`（CI 门禁，校验清单/脚本/文档三方一致）。
 
 ## P2 — Runtime / FlowUnit 真正产品化
 
@@ -104,6 +105,7 @@
 - [x] **PR #22–#23**：同 ONNX Session Graph/Direct 配对实验，Mac `direct=18.711353 ms`、`graph=20.215028 ms`，差 **1.503675 ms（8.04%）**，21 个差值全为正，模型输出最大元素差 0；建立 4.9152 MB 无模型传输控制。
 - [x] **PR #24**：对 Owned Graph/Direct identity 加入 **buffer pointer 不变**断言及单元测试，证明该控制路径不会悄悄复制大输入；**不代表 ORT 内部零拷贝**。
 - [x] 已核对 `main@22f0e129270b`、GitHub Actions run `38107754576`：跨平台 **5/5** 全部成功。
+- [x] **Issue #56（P1-04）**：许可证核查清单 `docs/licensing.md` + 机器可读 `third_party/asset-manifest.json` + CI 校验 `scripts/verify_licensing.py`；明确 AGPL-3.0 义务、再分发禁止项与“可下载 ≠ 可自由商用”。
 
 ## 新窗口开发协作规则 / Definition of Done
 

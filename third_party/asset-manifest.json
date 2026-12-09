@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "generated_by": "docs/licensing.md",
+  "repository_license": "Apache-2.0",
+  "verified_at": "2026-12-09",
+  "assets": [
+    {
+      "id": "yolov8n-onnx-weight",
+      "kind": "model",
+      "local_path": "benchmarks/datasets/detection/yolov8n.onnx",
+      "download_url": "https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d"
+      },
+      "license": {
+        "spdx_id": "AGPL-3.0",
+        "license_file": null,
+        "verified_at": "2026-12-09",
+        "verification_note": "upstream ultralytics/ultralytics LICENSE = AGPL-3.0 (GitHub API); HF model card not independently re-verified offline in this run"
+      },
+      "tracked_in_git": false,
+      "redistribution": {
+        "in_repo": false,
+        "in_release_artifacts": "prohibited"
+      },
+      "commercial_use": "requires_license",
+      "obligations": [
+        "AGPL-3.0-source-offer",
+        "AGPL-3.0-network-source-offer",
+        "commercial-license-required"
+      ]
+    },
+    {
+      "id": "bus-jpg-photo",
+      "kind": "image",
+      "local_path": "benchmarks/datasets/detection/bus.jpg",
+      "download_url": "https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg",
+      "checksum": {
+        "algorithm": "git-blob-sha1",
+        "value": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe"
+      },
+      "license": {
+        "spdx_id": "AGPL-3.0",
+        "license_file": null,
+        "verified_at": "2026-12-09",
+        "verification_note": "upstream ultralytics/assets LICENSE = AGPL-3.0; image-specific terms require separate confirmation"
+      },
+      "tracked_in_git": false,
+      "redistribution": {
+        "in_repo": false,
+        "in_release_artifacts": "prohibited"
+      },
+      "commercial_use": "requires_license",
+      "obligations": [
+        "AGPL-3.0-source-offer",
+        "commercial-license-required"
+      ]
+    },
+    {
+      "id": "mnist-onnx-model",
+      "kind": "model",
+      "local_path": "examples/mnist.onnx",
+      "download_url": null,
+      "checksum": {
+        "algorithm": "git-blob-sha1",
+        "value": "fc1a3f733c6e6243dd23dacb125b7a372de55a50"
+      },
+      "license": {
+        "spdx_id": "MIT",
+        "license_file": "third_party/mnist/LICENSE",
+        "verified_at": "2026-12-09",
+        "verification_note": "MIT per third_party/mnist/LICENSE and NOTICE attribution"
+      },
+      "tracked_in_git": true,
+      "redistribution": {
+        "in_repo": true,
+        "in_release_artifacts": "permitted_with_notice"
+      },
+      "commercial_use": "permitted",
+      "obligations": [
+        "MIT-notice-retention"
+      ]
+    },
+    {
+      "id": "mnist-test-10-csv",
+      "kind": "dataset",
+      "local_path": "benchmarks/fixtures/mnist-test-10.csv",
+      "download_url": "https://github.com/makeyourownneuralnetwork/makeyourownneuralnetwork/blob/master/mnist_dataset/mnist_test_10.csv",
+      "checksum": {
+        "algorithm": "git-blob-sha1",
+        "value": "2eb1befad4869b1b824d9158df4e0f273fd86097"
+      },
+      "license": {
+        "spdx_id": "GPL-2.0",
+        "license_file": "third_party/mnist-test-10/LICENSE",
+        "verified_at": "2026-12-09",
+        "verification_note": "GPL-2.0 per third_party/mnist-test-10/LICENSE; retained with its own notice, separate from Apache-2.0 code"
+      },
+      "tracked_in_git": true,
+      "redistribution": {
+        "in_repo": true,
+        "in_release_artifacts": "permitted_with_notice_and_separate_license"
+      },
+      "commercial_use": "unknown",
+      "obligations": [
+        "GPL-2.0-source-offer",
+        "GPL-2.0-notice-retention",
+        "separate-license-required"
+      ]
+    },
+    {
+      "id": "mnist-idx-test-images",
+      "kind": "dataset",
+      "local_path": "benchmarks/datasets/mnist/t10k-images-idx3-ubyte.gz",
+      "download_url": "https://storage.googleapis.com/cvdf-datasets/mnist/t10k-images-idx3-ubyte.gz",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "8d422c7b0a1c1c79245a5bcf07fe86e33eeafee792b84584aec276f5a2dbc4e6"
+      },
+      "license": {
+        "spdx_id": "unknown",
+        "license_file": null,
+        "verified_at": "2026-12-09",
+        "verification_note": "no upstream license file detected (GitHub API 404); dataset terms unconfirmed by this project"
+      },
+      "tracked_in_git": false,
+      "redistribution": {
+        "in_repo": false,
+        "in_release_artifacts": "prohibited"
+      },
+      "commercial_use": "unknown",
+      "obligations": [
+        "upstream-license-unknown"
+      ]
+    },
+    {
+      "id": "mnist-idx-test-labels",
+      "kind": "dataset",
+      "local_path": "benchmarks/datasets/mnist/t10k-labels-idx1-ubyte.gz",
+      "download_url": "https://storage.googleapis.com/cvdf-datasets/mnist/t10k-labels-idx1-ubyte.gz",
+      "checksum": {
+        "algorithm": "sha256",
+        "value": "f7ae60f92e00ec6debd23a6088c31dbd2371eca3ffa0defaefb259924204aec6"
+      },
+      "license": {
+        "spdx_id": "unknown",
+        "license_file": null,
+        "verified_at": "2026-12-09",
+        "verification_note": "no upstream license file detected (GitHub API 404); dataset terms unconfirmed by this project"
+      },
+      "tracked_in_git": false,
+      "redistribution": {
+        "in_repo": false,
+        "in_release_artifacts": "prohibited"
+      },
+      "commercial_use": "unknown",
+      "obligations": [
+        "upstream-license-unknown"
+      ]
+    }
+  ]
+}

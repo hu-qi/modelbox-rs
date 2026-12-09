@@ -46,7 +46,7 @@ cargo run --release -p modelbox-cli --features onnx -- \
   benchmarks/datasets/detection/bus.jpg 0.25 0.45
 ```
 
-The downloader fetches [webml/yolov8n ONNX](https://huggingface.co/webml/yolov8n/blob/main/onnx/yolov8n.onnx) (model SHA256 `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d`) and [Ultralytics bus.jpg](https://github.com/ultralytics/assets/blob/main/im/bus.jpg) (Git blob SHA1 `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe`). Downloaded files are not tracked in Git. Model weights have AGPL-3.0 obligations; see the upstream license and obtain commercial licensing where applicable.
+The downloader fetches [webml/yolov8n ONNX](https://huggingface.co/webml/yolov8n/blob/main/onnx/yolov8n.onnx) (model SHA256 `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d`) and [Ultralytics bus.jpg](https://github.com/ultralytics/assets/blob/main/im/bus.jpg) (Git blob SHA1 `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe`). Downloaded files are not tracked in Git. Model weights have AGPL-3.0 obligations; see the upstream license and obtain commercial licensing where applicable. The verified provenance, redistribution boundary and release compliance checklist are in [licensing.md](licensing.md); the machine-readable manifest is `third_party/asset-manifest.json`.
 
 This narrow end-to-end adapter uses the trained 80-class 640×640 YOLOv8n exporter with a `[1,84,8400]` NMS-free output. It accepts JPEG/PNG input, RGB conversion, 114-letterbox preprocessing, CHW /255 normalization, Rust Graph / ONNX Runtime CPU inference, existing class-aware NMS, and inverse letterbox projection. Outputs include COCO class labels, confidence scores and boxes in **original image pixel space**.
 

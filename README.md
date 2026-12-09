@@ -207,7 +207,7 @@ cargo run --release -p modelbox-cli --features onnx -- \
   benchmarks/datasets/detection/bus.jpg 0.25 0.45
 ```
 
-The model and photograph are **not bundled**: the download script validates the model's published SHA256 and the sample photograph's upstream Git blob hash. Both are kept under ignored `benchmarks/datasets/`. This model is from [Hugging Face webml/yolov8n](https://huggingface.co/webml/yolov8n) and based on Ultralytics weights, which have **AGPL-3.0 obligations**; commercial use requires an appropriate license. The Ultralytics bus image is also a third-party asset.
+The model and photograph are **not bundled**: the download script validates the model's published SHA256 and the sample photograph's upstream Git blob hash. Both are kept under ignored `benchmarks/datasets/`. This model is from [Hugging Face webml/yolov8n](https://huggingface.co/webml/yolov8n) and based on Ultralytics weights, which have **AGPL-3.0 obligations**; commercial use requires an appropriate license. The Ultralytics bus image is also a third-party asset. The licensed source of truth for provenance, checksums, redistribution boundaries and release gates is [docs/licensing.md](docs/licensing.md) with the machine-readable [third_party/asset-manifest.json](third_party/asset-manifest.json), enforced in CI by `scripts/verify_licensing.py`.
 
 The demo emits COCO labels, confidence scores, and `xyxy` pixel coordinates for the actual input image. CI checks for *person* and *bus* detections on the real sample on Linux and Apple Silicon. Triangle image resizing is only an approximation of OpenCV's interpolation; this is **functional real-model acceptance, not independent box-coordinate equality, production latency, mAP, or unrestricted licensing**.
 
