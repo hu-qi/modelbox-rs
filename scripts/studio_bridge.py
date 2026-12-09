@@ -9,7 +9,12 @@ import tempfile
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from legacy_import import LegacyImportError, analyze_legacy, convert_legacy
+from legacy_import import (
+    LegacyImportError,
+    analyze_legacy,
+    convert_legacy,
+    round_trip_graph,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOST, PORT = "127.0.0.1", 8765
@@ -66,6 +71,23 @@ def invoke(action, payload):
             "diagnostics": {
                 "elapsed_ms": round((time.perf_counter() - started) * 1000, 3),
                 "scope": "legacy_import_and_runtime_validation",
+            },
+        }
+    elif action == "round-trip":
+        graph = payload.get("graph")
+        if not isinstance(graph, dict):
+            return 400, {"error": "graph must be an object"}
+        # Native GraphSpec -> legacy TOML -> native GraphSpec. No execution.
+        try:
+            imported, report = round_trip_graph(graph)
+        except LegacyImportError as error:
+            return 422, {"error": str(error)}
+        return 200, {
+            "graph": imported,
+            "report": report,
+            "diagnostics": {
+                "elapsed_ms": round((time.perf_counter() - started) * 1000, 3),
+                "scope": "legacy_export_reimport_only",
             },
         }
     elif action in ("validate", "run", "run-profile", "run-trace", "run-transport", "run-edges", "run-value"):
@@ -168,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, body)
 
     def do_POST(self):
-        if self.path not in ("/api/validate", "/api/run", "/api/run-profile", "/api/run-trace", "/api/run-transport", "/api/run-edges", "/api/run-value", "/api/import-legacy", "/api/analyze-legacy") or not self.origin_allowed():
+        if self.path not in ("/api/validate", "/api/run", "/api/run-profile", "/api/run-trace", "/api/run-transport", "/api/run-edges", "/api/run-value", "/api/import-legacy", "/api/analyze-legacy", "/api/round-trip") or not self.origin_allowed():
             self.reply(403, {"error": "forbidden"})
             return
         # Localhost is still vulnerable to cross-site requests: require JSON and Origin.

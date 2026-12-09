@@ -36,6 +36,32 @@ fn onnx_relu_cpu_end_to_end() {
 }
 
 #[test]
+fn onnx_memory_session_matches_file_session() {
+    use modelbox_core::FlowUnit;
+
+    let bytes = std::fs::read(model_path()).unwrap();
+    let from_file = OnnxCpuFlowUnit::load(model_path()).unwrap();
+    let from_memory = OnnxCpuFlowUnit::load_from_memory(&bytes).unwrap();
+    let input = TensorF32::new(vec![3], vec![-1.0, 2.0, 3.0]).unwrap();
+
+    let file_output = from_file
+        .process(&[Value::TensorF32(input.clone())], &serde_json::Value::Null)
+        .unwrap();
+    let memory_output = from_memory
+        .process(&[Value::TensorF32(input)], &serde_json::Value::Null)
+        .unwrap();
+    match (file_output.as_slice(), memory_output.as_slice()) {
+        ([Value::TensorF32(file)], [Value::TensorF32(memory)]) => {
+            assert_eq!(file.shape(), memory.shape());
+            for (&a, &b) in file.data().iter().zip(memory.data()) {
+                assert!((a - b).abs() <= 1e-6, "file {a} differs from memory {b}");
+            }
+        }
+        _ => panic!("expected one f32 tensor from each session"),
+    }
+}
+
+#[test]
 fn onnx_rejects_incorrect_shape() {
     let mut runtime = Runtime::default();
     runtime

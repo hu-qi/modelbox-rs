@@ -52,6 +52,46 @@
   ],
   "known_unmapped": [
     {
+      "legacy_name": "video_input",
+      "reason": "Video capture source lifecycle and frame streaming are not implemented by Rust text FlowUnits.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "video_demuxer",
+      "reason": "Video demuxer/decoder buffer semantics are not implemented.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "video_decoder",
+      "reason": "Video decode device and pix_fmt conversion semantics are not implemented.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "packed_planar_transpose",
+      "reason": "Real legacy transpose data and image buffer semantics are not implemented by Rust text FlowUnits.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "normalize",
+      "reason": "Real legacy normalize data and image buffer semantics are not implemented by Rust text FlowUnits.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "car_detect",
+      "reason": "Legacy model loading and car detection inference are not mapped.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "yolox_post",
+      "reason": "Legacy YOLOX postprocessing buffer and port contracts are not verified.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
+      "legacy_name": "video_encoder",
+      "reason": "Video encode/container lifecycle and encoder settings are not implemented.",
+      "source": "https://modelbox-ai.com/modelbox-book/cases/car-detection.html"
+    },
+    {
       "legacy_name": "resize",
       "reason": "Real legacy resize data and image buffer semantics are not implemented by Rust text FlowUnits.",
       "source": "https://modelbox-ai.com/modelbox-book/use-modelbox/sdk-mode/c%2B%2B.html"

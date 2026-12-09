@@ -25,6 +25,8 @@ def load_contract():
         for old_key, option in entry["options"].items():
             if option.get("type") != "string" or not option.get("rust_key"):
                 raise ValueError(f"unverified config mapping: {name}.{old_key}")
+            if not isinstance(option.get("required"), bool):
+                raise ValueError(f"unverified required flag: {name}.{old_key}")
     return data
 
 
