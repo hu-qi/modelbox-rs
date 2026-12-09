@@ -36,7 +36,7 @@ python3 scripts/compare-yolov8-baseline.py \
 # 测试
 cargo test -p modelbox-cli
 cargo test -p modelbox-cli --features onnx
-pytest scripts/tests -q
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 ```
 
 ## Project Structure
@@ -58,7 +58,7 @@ Python 脚本与 `scripts/verify-yolov8n-demo.py` 同风格（argparse + 类型�
 
 - Rust：`bench_yolo` 纯函数单测（cold start JSON 组装、字段语义）；
   `onnx_cpu::load_from_memory` 用 `examples/mnist.onnx`（仓库内置、MIT）做 onnx-feature 集成验证。
-- Python：pytest 覆盖对照计算（delta%/verdict）、可比性校验（形状/阈值不一致即拒绝）、
+- Python：unittest 覆盖对照计算（delta%/verdict）、可比性校验（形状/阈值不一致即拒绝）、
   基线无 cold start 字段时的 N/A 展示、时间字段只做范围断言（防偶发）。
 - Linux 容器内跑 `bench-detect-yolov8` 需外部 YOLO 模型（AGPL，不入库），
   仅在可下载时做冒烟验证，其数据不作为 Mac 基线。
@@ -74,7 +74,7 @@ Python 脚本与 `scripts/verify-yolov8n-demo.py` 同风格（argparse + 类型�
 - [ ] `bench-detect-yolov8` 输出新增 `cold_start_ms`（model_disk_read/onnx_session_create/graph_compile 三项独立毫秒值与总计时），并明确 `cold_start_reported_separately`，稳态阶段字段不变。
 - [ ] `scripts/compare-yolov8-baseline.py` 输出逐阶段 mean/p50/p95 对照（delta、delta%）、总均值结论（improved/regressed/within_noise）与"非实测视频 FPS"声明；提供 `--json-out`。
 - [ ] 文档给出可复现命令与维护者补录门槛；`docs/TODO.md` P0-05 保持未勾选（无 Mac 实测证据，不伪造）。
-- [ ] `cargo test -p modelbox-cli`（含 `--features onnx`）与 `pytest scripts/tests -q` 全绿。
+- [ ] `cargo test -p modelbox-cli`（含 `--features onnx`）与 `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` 全绿。
 
 ## Open Questions
 

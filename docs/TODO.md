@@ -53,6 +53,7 @@
 - [ ] **P0-05｜补测端到端变化与模型加载开销**
   - 复跑 `bench-detect-yolov8 ... 30 5`，对照基线 28.9208 ms 总均值和各阶段耗时，观察优化是不是实际改善了文件到框的时间。
   - 另行统计 cold start：磁盘加载、ORT Session 建立、Graph 编译；**不要混入已预热单张延迟**。
+  - 已交付测量与对照门槛（Issue #52）：`bench-detect-yolov8` 新增预热前的 `cold_start_ms`（`model_disk_read_ms` / `onnx_session_create_ms` / `graph_compile_ms` / `total_cold_start_ms`），并提供 `scripts/compare-yolov8-baseline.py` 逐阶段对照既有基线；仍待维护者在 Mac Release 补录实测数据后勾选。
   - 如果将目标改成视频/FPS，需另建真实持续流入的数据源与稳态吞吐测试，不能把 `1000 / mean_ms` 称为实测实时帧率。
 
 ## P1 — 独立推理正确性与检测精度

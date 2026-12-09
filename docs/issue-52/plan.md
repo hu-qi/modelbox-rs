@@ -36,5 +36,5 @@
 
 - 每个 commit 后：`cargo test -p modelbox-cli`（默认 feature，快速回归）。
 - core/cli 改动完成后：`cargo test -p modelbox-cli --features onnx`。
-- 脚本完成后：`pytest scripts/tests -q`。
+- 脚本完成后：`python3 -m unittest discover -s scripts/tests -p 'test_*.py'`。
 - 文档完成后：人工核对命令可复制执行、与既有 README 章节衔接。
