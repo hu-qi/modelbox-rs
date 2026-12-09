@@ -96,7 +96,7 @@ fn parse_status(contents: &str) -> (Option<u64>, Option<u64>) {
     (rss_kb, peak_rss_kb)
 }
 
-#[cfg(all(unix, not(target_os = "linux"), not(test)))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn parse_single_number(contents: &str) -> Option<u64> {
     contents.trim().parse().ok()
 }
