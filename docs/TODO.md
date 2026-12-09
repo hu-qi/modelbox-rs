@@ -85,7 +85,7 @@
 - [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：当前仅**一进一出、f32**；待扩展多输入/输出、动态 shape、其他 dtype、设备 Provider，所有扩展必须有模型和跨平台测试。不要先声称支持 SSD/Segmentation 等多输出模型。
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
-- [ ] **P2-05｜版本/兼容**：为原生 Graph JSON Schema、可选的 DOT/TOML 读取、FlowUnit Rust API、未来 C ABI 设计清楚的版本边界；**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力。
+- [x] **P2-05｜版本/兼容**：原生 Graph JSON Schema `0.1`、legacy DOT/TOML 只读子集 `0.1`、FlowUnit Rust API `0.1` 的版本与稳定级别已在 [versioning.md](versioning.md) 文档化，并通过 `modelbox compatibility --json` 机读输出与 `tests/compatibility.rs` 校验；C ABI 仅为 v0.5 规划（`c_abi_version = null`），**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力（`cpp_abi_binary_compatible = false`）。
 - [ ] **P2-06｜构建/CI 保障**：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
 
 ## P3 — v0.3+ 中长期方向（未开始，不在当前阶段冒称实现）
