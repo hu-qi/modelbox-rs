@@ -6,10 +6,27 @@
 
 ## P0-Studio — ModelBox 复兴的并行主线（v0.2 即启动）
 
-- [ ] **S0-01｜Studio ↔ Rust GraphSpec 契约**：编辑节点/连线/参数时，输出必须严格符合当前 `GraphSpec {name, queue_capacity, nodes, edges}`；画布坐标独立保存，不向运行配置注入 UI 字段；使用 `examples/hello.json` 的真实端到端验证作为第一道门槛。
-- [ ] **S0-02｜FlowUnit 元数据发现**：从 Rust registry 提供节点名称、输入输出端口与类型、配置约束供编辑器消费，避免前端写死不可信端口。
-- [ ] **S0-03｜最小可运行 Studio**：拖放、连线、节点配置、类型检验、导入导出、调用 Rust 验证/执行、真实输出和错误显示；不接受仅静态流程图。
-- [ ] **S0-04｜原 ModelBox 迁移评估**：梳理 WebUI、DOT/TOML、FlowUnit、device 配置差异，先做带明确 unsupported 报告的只读导入，不假装 ABI 兼容。
+- [x] **S0-01｜Studio ↔ Rust GraphSpec 契约**：编辑节点/连线/参数时，输出必须严格符合当前 `GraphSpec {name, queue_capacity, nodes, edges}`；画布坐标独立保存，不向运行配置注入 UI 字段；使用 `examples/hello.json` 的真实端到端验证作为第一道门槛。
+- [x] **S0-02｜FlowUnit 元数据发现**：从 Rust registry 提供节点名称、输入输出端口与类型、配置约束供编辑器消费，避免前端写死不可信端口。
+- [x] **S0-03｜最小可运行 Studio**：拖放、连线、节点配置、类型检验、导入导出、调用 Rust 验证/执行、真实输出和错误显示；不接受仅静态流程图。
+- [x] **S0-04｜原 ModelBox 迁移评估**：梳理 WebUI、DOT/TOML、FlowUnit、device 配置差异，先做带明确 unsupported 报告的只读导入，不假装 ABI 兼容。
+- [x] **S0 验收实证（2026-12-11，本机 macOS arm64）**：`studio/` 的单元测试与 Playwright e2e 全绿
+  （`npm test` 6 passed；`npm run test:e2e` **13 passed**），且 e2e 全部对着**真实 Rust CLI/Runtime** 跑：
+  - **S0-01 契约**：`tests/graph.test.js::executable GraphSpec round trip does not leak canvas positions`
+    （画布坐标不进 GraphSpec）、`multi-dot node identifiers preserve source/target endpoint boundary`、
+    `unknown ports, mismatched data types, occupied inputs, and self-loops are rejected`
+  - **S0-02 元数据发现**：Studio 侧栏节点与端口来自 `GET /api/catalog` → `modelbox catalog --json`
+    （Rust Registry 真实描述符，含 `inputs/outputs/data_type/required_string_config_keys`）；
+    e2e `invalid typed buffer bytes fail through authoritative Rust decoder` 证明校验由 Rust 侧权威执行
+  - **S0-03 最小可运行 Studio**：e2e `real Rust hello graph validates, edits, executes, and reloads`、
+    `real Rust CLI reports invalid edited graph`、`Studio runs typed CPU Buffer JSON against real Rust Runtime`
+    —— 编辑/校验/执行/真实输出与错误显示闭环
+  - **S0-04 迁移评估**：e2e `genuine legacy TOML graph is mapped, Rust validated, then executed`、
+    `unknown legacy plugins fail closed without mutating Studio graph`；只读导入 + 明确 unsupported
+    （见 [legacy-migration.md](legacy-migration.md)）
+  - **S0-05 仍未勾选**：Trace/时序已在 Studio 打通（3 条 e2e），但「真实流式图预览、子图、插件包、
+    AI 编排、边缘部署」尚缺，故保持未勾选。
+
 - [ ] **S0-05｜进阶能力**：真实流式图预览、性能 Trace、子图、插件包、AI 编排、边缘部署要与后续 Runtime 能力逐步闭环。
 
 并行推进原则：P0-01 Mac mini 本机 Release 性能验证仍保留；Studio 工作不依赖这些性能数据，可独立 PR/CI 验证。
