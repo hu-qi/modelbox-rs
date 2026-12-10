@@ -49,6 +49,9 @@ pub struct OnnxCpuFlowUnit {
     session: Mutex<Session>,
     /// 端口信息用 `Box::leak` 提升为 `'static`：单元在进程内长期存活，
     /// 泄漏量级为「每个模型几十字节」，换取 `FlowUnit` 现有签名不变（避免波及全部实现）。
+    ///
+    /// 边界：泄漏是**每次 `load` 一份且不回收**——重复加载同一模型会累积泄漏；
+    /// 当前只在少数长驻单元上使用，若将来需要频繁重建单元，应收敛为 owned/缓存端口。
     inputs: &'static [PortDef],
     outputs: &'static [PortDef],
     input_names: Vec<String>,
@@ -112,6 +115,10 @@ impl OnnxCpuFlowUnit {
     /// This exists so benchmarks can time disk I/O separately from ORT
     /// Session construction. The resulting session has the same input/output
     /// contract as [`OnnxCpuFlowUnit::load`].
+    ///
+    /// 边界：本变体只走 ORT 默认构建路径，不接受 [`OnnxExecutionProvider`]，
+    /// 因此 `execution_provider()` 恒为 `cpu`；设备扩展点只覆盖文件路径加载
+    /// （[`OnnxCpuFlowUnit::load_with_provider`]）。
     pub fn load_from_memory(bytes: &[u8]) -> Result<Self> {
         let session = Session::builder()
             .map_err(onnx_error)?
