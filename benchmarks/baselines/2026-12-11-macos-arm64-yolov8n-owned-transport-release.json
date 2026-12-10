@@ -1,0 +1,70 @@
+{
+  "benchmark": "yolov8n_input_identity_graph_transport_control",
+  "direct_owned_identity_ms": {
+    "max": 0.000416,
+    "mean": 8.747619047619049e-05,
+    "min": 0.0,
+    "p50": 8.3e-05,
+    "p95": 0.000209
+  },
+  "direct_tensor_buffer_reused": true,
+  "graph_identity_ms": {
+    "max": 0.12775,
+    "mean": 0.04369247619047619,
+    "min": 0.027,
+    "p50": 0.039,
+    "p95": 0.0555
+  },
+  "graph_tensor_buffer_reused": true,
+  "input_image": "benchmarks/datasets/detection/bus.jpg",
+  "input_tensor_bytes": 4915200,
+  "input_tensor_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "last_input_output_checksum": 560658.8149484037,
+  "measured_pairs": 21,
+  "onnx_model_loaded": false,
+  "output_matches_input_exactly": true,
+  "paired_graph_minus_direct_ms": [
+    0.044708,
+    0.0385,
+    0.043125,
+    0.038917,
+    0.048667,
+    0.03675,
+    0.043417,
+    0.0365,
+    0.031541,
+    0.033667,
+    0.043458,
+    0.029291,
+    0.127541,
+    0.047542,
+    0.055417,
+    0.036208,
+    0.029708,
+    0.045374,
+    0.026916,
+    0.032208,
+    0.04625
+  ],
+  "preprocessing_and_input_clones_outside_timed_intervals": true,
+  "profile": "release",
+  "same_graph_topology_as_onnx": true,
+  "warmup_pairs": 5,
+  "warning": "No ONNX compute: this is a separate empty-operator worker/channel/capture control, NOT a subtraction-ready estimate of the model-specific Graph overhead. It measures one input frame with fresh workers per call.",
+  "capture_metadata": {
+    "capture_date_local": "2026-12-11",
+    "machine": "arm64",
+    "macos_version": "27.2.1",
+    "cpu_brand": "Apple M4",
+    "rustc_version_verbose": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: aarch64-apple-darwin\nrelease: 1.99.0\nLLVM version: 23.1.1",
+    "git_commit": "09933526dc0fdce309836ad94e3157c0e50c8928",
+    "git_dirty": true,
+    "power_and_load_conditions_user_reported": "idle, AC power, Apple M4 Mac mini (Mac16,10, 16 GB), macOS 27.2.1, ambient ~22C",
+    "runner": "user-operated local Mac (not GitHub Actions)"
+  }
+}
