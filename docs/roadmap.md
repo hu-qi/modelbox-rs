@@ -89,7 +89,7 @@ Exit gate: edit, validate, run, export and re-import one complete video AI workf
 
 ## v0.5 — Ecosystem
 
-- Python SDK and stable versioned C ABI; TypeScript control SDK.
+- Stable versioned C ABI (promoting the experimental `modelbox-ffi` 0.1 C ABI shipped in v0.3) and Python SDK; TypeScript control SDK.
 - Plugin packaging, signed releases, docs site and publish automation.
 - Additional CUDA and Ascend backend feasibility validation.
 

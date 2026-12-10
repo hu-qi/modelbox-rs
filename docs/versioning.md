@@ -14,7 +14,7 @@ counterpart of the machine-readable manifest returned by
 | Native Graph JSON Schema | `0.1` | stable (frozen within the prototype; breaking changes bump the version) | no (interchange format) | `GraphSpec {name, queue_capacity, nodes, edges}` |
 | legacy DOT/TOML read | `0.1` | read-only subset (fail-closed) | no | Strict CPU-text import; not legacy equivalence |
 | FlowUnit Rust API | `0.1` | experimental (source-compatible) | no (trait objects) | `FlowUnit` / `FlowRegistry` |
-| Future C ABI | not released | planned (v0.5) | yes (planned) | `c_abi_version = null` today |
+| C ABI | `0.1` | experimental (shipped in `modelbox-ffi` 0.1; stable in v0.5) | yes | `c_abi_version = "0.1"` today |
 | Original ModelBox C++ plugin ABI | none | not provided | no | `cpp_abi_binary_compatible = false` |
 
 The known-good static boundaries are also exported as constants:
@@ -69,12 +69,27 @@ there is no exported symbol table, stable vtable layout, or plugin loader.
 Breaking changes are allowed before a stable release and must bump
 `FLOWUNIT_RUST_API_VERSION`.
 
-## Future C ABI (planned, not shipped)
+## C ABI v0.1 (experimental)
 
-A stable C ABI is planned for v0.5 for Python/TypeScript and non-Rust callers.
-It is **not** available today: `c_abi_version` is `null` and no library is
-produced. When it exists it will use a versioned C header and explicit ownership
-rules rather than reusing the Rust trait-object layout.
+An experimental C ABI is shipped as the `modelbox-ffi` crate (`modelbox_ffi`
+library, surface version `0.1`). It is usable today but **not yet a stability
+guarantee**: breaking changes are allowed before the stable v0.5 release, and
+must bump `C_ABI_VERSION` plus this document, and update the versioned header
+[`include/modelbox_ffi.h`](../include/modelbox_ffi.h).
+
+The exported surface is four symbols:
+
+| Symbol | Signature | Ownership |
+| --- | --- | --- |
+| `modelbox_version` | `const char *modelbox_version(void)` | borrowed static string; never free |
+| `modelbox_run` | `char *modelbox_run(const char *graph_json, const char *input_json)` | caller owns the result; free with `modelbox_free_string`; `NULL` on error |
+| `modelbox_free_string` | `void modelbox_free_string(char *ptr)` | releases only strings returned by `modelbox_run` |
+| `modelbox_last_error` | `const char *modelbox_last_error(void)` | borrowed, valid until the next mutating call; never free |
+
+All strings are UTF-8. Inputs must be valid UTF-8; invalid bytes are rejected
+(fail-closed) and reported through `modelbox_last_error` rather than silently
+replaced. The authoritative declarations for C callers live in the versioned
+header `include/modelbox_ffi.h`, which is packaged with release artifacts.
 
 ## Original ModelBox C++ ABI / plugin compatibility
 
@@ -88,7 +103,7 @@ read-only importer is a migration aid, not an ABI bridge.
 | From | To | Path |
 | --- | --- | --- |
 | legacy DOT/TOML graph | native Graph JSON | read-only import/preflight → Rust validation → native execution (only reviewed CPU-text operators) |
-| Rust `FlowUnit` | external language | wait for the versioned C ABI (v0.5); do not rely on trait-object layout |
+| Rust `FlowUnit` | external language | use the experimental C ABI (`modelbox-ffi` 0.1 / `include/modelbox_ffi.h`); a stable C ABI arrives in v0.5 |
 | older Graph Schema | newer Graph Schema | explicit schema version bump, migration note, updated fixtures/tests |
 | older FlowUnit API | newer FlowUnit API | source migration documented at the version bump |
 
@@ -99,7 +114,9 @@ read-only importer is a migration aid, not an ABI bridge.
 2. Experimental surfaces may change, but every change updates this document and
    the manifest.
 3. Never describe legacy import as binary or functional equivalence.
-4. C ABI remains `null`/`planned` until an actual library and header exist.
+4. The C ABI is `experimental` (`c_abi_version = "0.1"`); it becomes `stable`
+   only when v0.5 ships a published library plus the versioned header, and
+   promoting it must update this document, the manifest and the tests.
 
 ## How to inspect and verify
 
@@ -107,7 +124,7 @@ read-only importer is a migration aid, not an ABI bridge.
 # Machine-readable manifest
 cargo run -p modelbox-cli -- compatibility --json
 
-# Compatibility tests (versions, no C++ ABI, no C ABI, schema shape)
+# Compatibility tests (versions, no C++ ABI, C ABI manifest, schema shape)
 cargo test -p modelbox-core --test compatibility
 ```
 

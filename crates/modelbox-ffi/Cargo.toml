@@ -1,0 +1,16 @@
+[package]
+name = "modelbox-ffi"
+version = "0.1.0"
+description = "Experimental C ABI (v0.1) for ModelBox Rust runtime"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "modelbox_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+modelbox-core = { path = "../modelbox-core" }
+serde_json = "1"

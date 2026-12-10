@@ -3,10 +3,10 @@
 .DS_Store
 .idea/
 .vscode/
-__pycache__/
 
 # Downloaded full MNIST dataset; exclude from git and release tarballs.
 /benchmarks/datasets/
 
-# Python bytecode from the dependency-free script test suite.
+# Python SDK bytecode (dependency-free script suite)
 __pycache__/
+*.pyc

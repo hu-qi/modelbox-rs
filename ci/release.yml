@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build experimental C ABI (v0.1)
+        run: cargo build --release -p modelbox-ffi
+      - name: Audit license
+        run: python3 scripts/audit_license.py
+      - name: Package artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/release/libmodelbox_ffi.so dist/ 2>/dev/null || true
+          cp target/release/libmodelbox_ffi.dylib dist/ 2>/dev/null || true
+          cp target/release/modelbox_ffi.dll dist/ 2>/dev/null || true
+          cp target/release/libmodelbox_ffi.a dist/ 2>/dev/null || true
+          if [ -z "$(ls -A dist)" ]; then
+            echo "no artifacts produced" >&2
+            exit 1
+          fi
+          cp include/modelbox_ffi.h dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modelbox-ffi-${{ matrix.os }}
+          path: dist/*
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true

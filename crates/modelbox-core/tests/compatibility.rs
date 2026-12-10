@@ -45,17 +45,17 @@ fn manifest_denies_cpp_abi_binary_compat() {
 }
 
 #[test]
-fn manifest_has_no_shipped_c_abi() {
+fn manifest_reports_experimental_c_abi() {
     let manifest = compatibility_manifest();
-    assert!(manifest.c_abi_version.is_none());
+    assert_eq!(manifest.c_abi_version, Some("0.1"));
     let c_abi = manifest
         .boundaries
         .iter()
         .find(|b| b.surface == "c_abi")
         .expect("c abi boundary must exist");
-    assert_eq!(c_abi.status, CompatibilityStatus::Planned);
+    assert_eq!(c_abi.status, CompatibilityStatus::Experimental);
     assert!(c_abi.binary_abi);
-    assert!(c_abi.version.is_none());
+    assert_eq!(c_abi.version, Some("0.1"));
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn manifest_serializes_to_stable_structure() {
     assert_eq!(json["graph_json_schema_version"], "0.1");
     assert_eq!(json["flowunit_rust_api_version"], "0.1");
     assert_eq!(json["legacy_dot_toml_read_api_version"], "0.1");
-    assert!(json["c_abi_version"].is_null());
+    assert_eq!(json["c_abi_version"], "0.1");
     assert_eq!(json["cpp_abi_binary_compatible"], false);
     let boundaries = json["boundaries"].as_array().expect("boundaries array");
     assert!(boundaries.iter().all(|b| b["surface"].is_string()));
