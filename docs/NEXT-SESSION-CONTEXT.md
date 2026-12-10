@@ -13,10 +13,10 @@
 - **方向**：CPU-first 构建一条能验证真实性能和精度的图执行 / FlowUnit 模型；后续才扩展真实流式视频、RK3588/NPU、Flow Studio、SDK 和插件。
 - **workspace**：`crates/modelbox-core`（Graph、Runtime、FlowUnit、Tensor、可选 ONNX CPU），`crates/modelbox-cli`（测试、推理、benchmark CLI）；Rust + serde + crossbeam-channel + ONNX Runtime CPU（`--features onnx` opt-in）；JPEG/PNG 通过 `image=0.24.9`。
 - **Graph**：原生 JSON `GraphSpec`，有 DAG、静态端口、强类型验证、唯一 Source、有限容量队列；Worker 每节点一个；输入按 sequence 关联；fanout 和 terminal 保留序号；错误与取消协调。**不是持久运行的摄像头/RTSP Graph。**
-- **`Value`**：`Text/Integer/Boolean/Bytes/TensorF32`，Tensor 为拥有所有权的连续 CPU f32 `Vec<f32>`。没有显卡/NPU 设备内存协议。
+- **`Value`**：`Text/Integer/Boolean/Bytes/TensorF32/TensorI64`，Tensor 为拥有所有权的连续 CPU 缓冲区（f32 用 `Vec<f32>`，int64 用 `Vec<i64>`）。没有显卡/NPU 设备内存协议。
 - **`FlowUnit`**：`process(&[Value])` + 可覆写的 `process_owned(Vec<Value>)`。单消费者 Channel 和输出走 Move，额外 fanout 按需 Clone；这是限定情形的数据搬运优化，**不代表所有执行路径无拷贝**。
 - **每次 `Runtime::run_plan`**：构造 Capture / Mutex / cancel flag / bounded channels，使用 `std::thread::scope` 为每个节点启动 Worker，发送数据，等待 join，排序/回收结果。单帧短图形执行上的额外开销是当前性能研究重点。
-- **ONNX 适配器限制**：`onnx.cpu` 目前只接受一个 f32 输入张量和一个 f32 输出张量；尚无通用动态形状、多 IO、多 dtype、NPU Provider 或 SSD 多输出支持。
+- **ONNX 适配器限制**：`onnx.cpu` 已支持任意数量的输入/输出（端口按 session 顺序动态生成，单输入/输出沿用历史名 `in`/`out`）、动态 shape 与 f32/int64 两种 dtype；f16/bf16/uint8 等其余 dtype 在加载期明确报错、不做静默转换。设备 Provider 只有 `CpuExecutionProvider` 实现（`OnnxExecutionProvider` trait 是扩展点，GPU/NPU 未实现），且该扩展点只覆盖 `load_with_provider`（文件路径）路径——`load_from_memory` 无 provider 变体，`execution_provider()` 恒为 `cpu`。SSD/Segmentation 等多输出模型只保证端口映射与 dtype 透传，语义未验证。
 - **取消限制**：合作式取消，第三方 Unit 在 `process` 中无限阻塞不能在进程内保证强制停止；需要 IPC/隔离/监督机制时另设计。
 
 ## 2. 截至 PR #24，哪些事情已经真正完成
