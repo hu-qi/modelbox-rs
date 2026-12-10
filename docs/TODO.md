@@ -62,11 +62,24 @@
       （含 `repeatability` 段）
     - 仍是**顺序单图**测量，**不是**实测视频 FPS
 
-- [ ] **P0-03｜为 Runtime::run_plan 设计低侵入式诊断计时**
+- [x] **P0-03｜为 Runtime::run_plan 设计低侵入式诊断计时**
   - 查看 `crates/modelbox-core/src/runtime.rs` 的每次执行：类型检查 → 终端 Capture 初始化 → bounded channels 创建 → 各 Node Worker 构造 → `std::thread::scope` spawn/execute/join → 捕获排序/结果构建。
   - 用可选诊断模式/feature 或带独立计时的 benchmark，区分阶段；**确保 instrumentation 有开销且可开关**，并保证不破坏通用 DAG、取消、错误传播、顺序、背压。
   - 不要先假设 1.50 ms 全来自 thread spawn：`Value` 输入复制位置、Channel/Fanout、捕获分配、ORT 数据封送均需分别核实。
   - **验收**：可重跑的实证诊断结果，明示哪些数值互斥可加、哪些异步重叠不可相加。
+  - **已交付（2026-12-11）**：新增可重跑 harness `crates/modelbox-core/examples/profile_overhead_ab.rs`
+    （同一编译计划交替跑 5 条臂：`run_plan` 无插桩 / `run_many_profiled` / `run_many_traced` /
+    `run_many_transport_profiled` / `run_many_edge_traced`），归档
+    [2026-12-11-macos-arm64-profile-overhead-ab.json](../benchmarks/baselines/2026-12-11-macos-arm64-profile-overhead-ab.json)。
+    - **实测结论（克制）**：在空算子控制图（≈0.12–0.17 ms/次）上，**同一次运行内**的插桩开销
+      −0.010 … +0.008 ms，**小于机器跨运行漂移**（3 次运行的基线均值 0.117/0.132/0.167 ms，±20%）。
+      因此只能声称「**低于噪声底（该控制上 <~8%）**」，不能声称「零开销」。
+    - **可加性规则**（同时写入 [runtime-telemetry.md](runtime-telemetry.md) 与归档 `additivity_rules`）：
+      1. 不同节点的 `process_ns` 在时间上重叠，**不可相加**成图墙钟时间；
+      2. 传输 send/receive 是 API 调用的墙钟时间，**不是**队列驻留时间；
+      3. trace 只覆盖 `process_owned`，**不可**从端到端延迟里相减来声称调度开销；
+      4. cold start 各分量在预热前测量，**不可**与预热后延迟相加。
+    - 插桩默认关闭（opt-in API），未改变 `run_plan` 默认路径。
 
 - [x] **P0-04｜只对证实的瓶颈做最小可回滚优化**
   - 根据 P0-01～03 才选择：Worker 复用、一次性单帧执行专用路径、Channels/Captures 复用、缓冲区复用，或先优化已有 8.63 ms 的 JPEG+Letterbox。

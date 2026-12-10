@@ -92,3 +92,23 @@ output memory and resident set size are measured separately by
 [memory-profiling.md](memory-profiling.md) for field semantics, platform limits
 and the reproducible baseline workflow. Do not mix the two dimensions: memory
 counters carry no timestamps and must not be used to attribute latency.
+
+## Measured instrumentation cost (2026-12-11)
+
+A reproducible harness (`crates/modelbox-core/examples/profile_overhead_ab.rs`) runs the same compiled
+3-node identity plan through five arms in interleaved round-robin order: uninstrumented `run_plan`,
+`run_many_profiled`, `run_many_traced`, `run_many_transport_profiled`, `run_many_edge_traced`.
+
+On an Apple M4 Mac mini the baseline arm itself varied 0.117–0.167 ms across three independent runs
+(~±20%), while within-run instrumentation deltas stayed within −0.010 … +0.008 ms. **The instrumentation
+cost is therefore below the machine's run-to-run noise floor on this control (<~8%); it is not "free",
+and these numbers must never be compared with model-latency baselines.** Archive:
+`benchmarks/baselines/2026-12-11-macos-arm64-profile-overhead-ab.json`.
+
+Additivity rules (authoritative):
+
+1. Per-node `process_ns` values overlap in time — **never sum them** into graph wall time.
+2. Transport `send_wall_ns` / `receive_wall_ns` are wall times around channel APIs, **not** queue residence.
+3. Trace events cover `process_owned` only — **never subtract** them from end-to-end latency to claim
+   "scheduler overhead".
+4. Cold-start components are measured before warmup — **never add** them to warmed-stage latency.
