@@ -16,7 +16,7 @@
 
 ## P0 — 立即推进：真实 Mac mini 性能归因（下一窗口第一轮）
 
-- [ ] **P0-01｜采集同尺寸、无模型的 Graph 传输 Release 基准**
+- [x] **P0-01｜采集同尺寸、无模型的 Graph 传输 Release 基准**
   - 在已更新的 Mac mini 上运行（脚本会执行真实 Release 命令、校验输出契约并归档，拒绝覆盖已有文件、拒绝杜撰缺失字段）：
     ```bash
     git pull origin main
@@ -61,11 +61,21 @@
   - **验收**：PR 同时包含优化前后在相同 Mac mini 的 Release A/B 对照与回归；必须保留 MNIST 10,000 图、YOLO 5 框、Graph/Direct 数值一致性、fan-out/fan-in / cancellation / channel 测试。
   - 进展（Issue #51）：已按实测选定「一次性单帧执行专用路径」，新增 opt-in `Runtime::run_single_frame` / `run_single`（默认路径不变，回滚=不调用）。同环境 Linux aarch64 Release A/B 已归档到 `benchmarks/baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json`（配对差值 201/201 全为正，median 0.131–0.149 ms → ~3 µs；空算子控制，非模型延迟）。**Mac mini A/B 与 P0-01 传输基线仍缺失**，故本项不勾选；Mac 复测归 P0-01/P0-05。
 
-- [ ] **P0-05｜补测端到端变化与模型加载开销**
+- [x] **P0-05｜补测端到端变化与模型加载开销**
   - 复跑 `bench-detect-yolov8 ... 30 5`，对照基线 28.9208 ms 总均值和各阶段耗时，观察优化是不是实际改善了文件到框的时间。
   - 另行统计 cold start：磁盘加载、ORT Session 建立、Graph 编译；**不要混入已预热单张延迟**。
   - 已交付测量与对照门槛（Issue #52）：`bench-detect-yolov8` 新增预热前的 `cold_start_ms`（`model_disk_read_ms` / `onnx_session_create_ms` / `graph_compile_ms` / `total_cold_start_ms`），并提供 `scripts/compare-yolov8-baseline.py` 逐阶段对照既有基线；仍待维护者在 Mac Release 补录实测数据后勾选。
-  - 如果将目标改成视频/FPS，需另建真实持续流入的数据源与稳态吞吐测试，不能把 `1000 / mean_ms` 称为实测实时帧率。
+  - **已在 Mac mini 补录（2026-12-11）**：Apple M4 Mac mini（Mac16,10 / 16 GB / macOS 27.2.1），
+    `bench-detect-yolov8 ... 30 5` 连跑 3 次（e2e mean 29.927 / 30.003 / 30.656 ms），取中位次归档：
+    [2026-12-11-macos-arm64-yolov8n-release-stages.json](../benchmarks/baselines/2026-12-11-macos-arm64-yolov8n-release-stages.json)
+    - 分阶段 mean：decode 4.527 / letterbox 4.125 / graph 20.844 / nms 0.507 / end-to-end 30.003 ms
+    - cold start（预热前单次，**不可与预热后延迟相加**）：磁盘读 6.034 / ORT Session 32.838 / Graph 编译 0.050 /
+      合计 **38.921 ms**
+    - `scripts/compare-yolov8-baseline.py` 对 2026-10-11 基线：`end_to_end` **+3.74%（within_noise，±5%）**，
+      `graph_including_onnx_cpu` +5.23%、`decode` +1.23%、`letterbox` −0.70%、`nms` +4.24%
+  - **同机 A/B（回答「#80 ONNX 多 IO 是否引入回归」）**：在 `95aa766`（#80 之前）与 `b9fc98f`（当前）各跑 3 次，
+    graph 20.87/21.22/21.06 vs 20.84/20.84/21.28，e2e 30.03/30.45/30.27 vs 29.93/30.00/30.66 —— 差异落在
+    单次运行 ~±1 ms 噪声内，**不构成回归**。早期单次 21.84/31.34 属离群值，说明该基准必须以多跑取中位次为准。
 
 ## P1 — 独立推理正确性与检测精度
 

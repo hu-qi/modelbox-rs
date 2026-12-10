@@ -1,0 +1,100 @@
+{
+  "benchmark": "yolov8n_sequential_file_to_detection_cpu_stages",
+  "cold_start_before_warmup": true,
+  "cold_start_measured_once": true,
+  "cold_start_ms": {
+    "graph_compile_ms": 0.049625,
+    "model_disk_read_ms": 2.067625,
+    "onnx_session_create_ms": 32.882584,
+    "total_cold_start_ms": 34.999834
+  },
+  "cold_start_reported_separately": true,
+  "estimated_sequential_images_per_second_from_mean": 33.33039063017836,
+  "file_read_and_decode_included": true,
+  "image_path": "benchmarks/datasets/detection/bus.jpg",
+  "last_detection_count": 5,
+  "last_detection_numeric_fingerprint": 9498.732394576073,
+  "latency_ms": {
+    "decode_file_and_rgb": {
+      "max": 4.804041,
+      "mean": 4.526515233333334,
+      "min": 4.349834,
+      "p50": 4.508167,
+      "p95": 4.799875
+    },
+    "end_to_end": {
+      "max": 32.047375,
+      "mean": 30.00264866666667,
+      "min": 29.344125,
+      "p50": 29.875166,
+      "p95": 30.991709
+    },
+    "graph_including_onnx_cpu": {
+      "max": 22.676083,
+      "mean": 20.844097266666665,
+      "min": 20.063041,
+      "p50": 20.721,
+      "p95": 21.981333
+    },
+    "letterbox_and_chw": {
+      "max": 4.493083,
+      "mean": 4.124605533333333,
+      "min": 4.008583,
+      "p50": 4.06825,
+      "p95": 4.411125
+    },
+    "nms_and_project_boxes": {
+      "max": 0.668292,
+      "mean": 0.5074306333333334,
+      "min": 0.478209,
+      "p50": 0.495416,
+      "p95": 0.53725
+    }
+  },
+  "max_stage_total_reconciliation_delta_ns": 0,
+  "mean_stage_sum_ms": 30.00264866666667,
+  "measured_iterations": 30,
+  "model_path": "benchmarks/datasets/detection/yolov8n.onnx",
+  "model_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "onnx_session_and_graph_compile_excluded": true,
+  "output_shape": [
+    1,
+    84,
+    8400
+  ],
+  "profile": "release",
+  "thresholds": {
+    "confidence": 0.25,
+    "iou": 0.45,
+    "max_detections": 300
+  },
+  "warmup_iterations": 5,
+  "warning": "Sequential one-image requests with OS file cache. Stage p50/p95 are separately computed and are not additive. cold_start_ms is a single pre-warmup measurement and must not be added to warmed stage latency. This is not a live-stream throughput, GPU/NPU, or independent detection accuracy benchmark, and 1000/mean_ms is not a measured video FPS.",
+  "worker_spawn_and_graph_transport_included": true,
+  "schema_version": 1,
+  "recorded_date": "2026-12-11",
+  "source": "Maintainer Apple M4 Mac mini (Mac16,10 / 16 GB / macOS 27.2.1) local Release CLI output. Median of 3 independent runs captured on 2026-12-11 (e2e means 29.927 / 30.003 / 30.656 ms; this archive is the median run). Command: cargo run --release -p modelbox-cli --features onnx -- bench-detect-yolov8 benchmarks/datasets/detection/yolov8n.onnx benchmarks/datasets/detection/bus.jpg 30 5",
+  "git_source_branch": "main",
+  "git_commit": "b9fc98f8e6f3a65ec3680b0fe00f89a8848141bc",
+  "model_sha256": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+  "image_git_blob_sha1": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+  "repeatability": {
+    "runs": 3,
+    "end_to_end_mean_ms": [
+      29.927,
+      30.003,
+      30.656
+    ],
+    "graph_including_onnx_cpu_mean_ms": [
+      20.841,
+      20.844,
+      21.284
+    ],
+    "note": "Run-to-run spread is ~±1 ms; single-run deltas below 5% are noise, see docs/TODO.md P0-05."
+  }
+}
