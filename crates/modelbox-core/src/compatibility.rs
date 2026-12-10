@@ -4,7 +4,8 @@
 //! this repository does and does not promise to keep compatible. The native
 //! Graph JSON schema and the Rust `FlowUnit` API are source/interchange
 //! contracts of the current prototype. There is no original ModelBox C++ ABI
-//! or plugin binary compatibility, and no C ABI is shipped yet.
+//! or plugin binary compatibility. An experimental C ABI is shipped as
+//! `modelbox-ffi` v0.1; a stable C ABI remains a v0.5 target.
 
 use serde::Serialize;
 
@@ -14,8 +15,10 @@ pub const GRAPH_JSON_SCHEMA_VERSION: &str = "0.1";
 pub const FLOWUNIT_RUST_API_VERSION: &str = "0.1";
 /// Fail-closed, read-only legacy ModelBox DOT/TOML import subset.
 pub const LEGACY_DOT_TOML_READ_API_VERSION: &str = "0.1";
-/// Stable C ABI version. `None` until it is designed and shipped (planned v0.5).
-pub const C_ABI_VERSION: Option<&str> = None;
+/// Shipped C ABI surface version (`modelbox-ffi` v0.1, experimental).
+/// A stable C ABI is still a v0.5 target; until then breaking changes are
+/// allowed but must bump this version and update `docs/versioning.md`.
+pub const C_ABI_VERSION: Option<&str> = Some("0.1");
 
 /// Stability level of a single compatibility surface.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -90,10 +93,10 @@ pub fn compatibility_manifest() -> CompatibilityManifest {
             },
             CompatibilityBoundary {
                 surface: "c_abi",
-                version: None,
-                status: CompatibilityStatus::Planned,
+                version: C_ABI_VERSION,
+                status: CompatibilityStatus::Experimental,
                 binary_abi: true,
-                notes: "A stable C ABI is planned for v0.5; no library is shipped today.",
+                notes: "Experimental C ABI shipped as modelbox-ffi 0.1; stable C ABI remains a v0.5 target.",
             },
             CompatibilityBoundary {
                 surface: "cpp_plugin_abi",
