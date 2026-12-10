@@ -11,11 +11,39 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use ort::session::builder::SessionBuilder;
 use ort::session::Session;
 use ort::value::{TensorRef, ValueType};
 use serde_json::Value as JsonValue;
 
 use crate::{DataType, FlowError, FlowUnit, PortDef, Result, TensorF32, TensorI64, Value};
+
+/// 执行设备扩展点（Issue #59「设备 Provider 抽象」）。
+///
+/// 当前只实现 CPU；新增设备（如 NPU/GPU）时实现本 trait 并传给
+/// [`OnnxCpuFlowUnit::load_with_provider`] 即可，不需要改动 FlowUnit 代码。
+/// 未实现的设备会在构建会话阶段显式失败，而不是静默回退到 CPU。
+pub trait OnnxExecutionProvider: Send + Sync {
+    /// 提供方名字，用于日志与错误信息。
+    fn name(&self) -> &'static str;
+
+    /// 在创建 session 前配置 builder（设备注册、线程数、优化级别等）。
+    fn configure(&self, builder: SessionBuilder) -> Result<SessionBuilder>;
+}
+
+/// 默认 CPU 提供方。
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CpuExecutionProvider;
+
+impl OnnxExecutionProvider for CpuExecutionProvider {
+    fn name(&self) -> &'static str {
+        "cpu"
+    }
+
+    fn configure(&self, builder: SessionBuilder) -> Result<SessionBuilder> {
+        Ok(builder)
+    }
+}
 
 pub struct OnnxCpuFlowUnit {
     session: Mutex<Session>,
@@ -25,6 +53,7 @@ pub struct OnnxCpuFlowUnit {
     outputs: &'static [PortDef],
     input_names: Vec<String>,
     output_names: Vec<String>,
+    provider: String,
 }
 
 fn onnx_error(error: impl std::fmt::Display) -> FlowError {
@@ -59,11 +88,23 @@ fn leaked_ports(names: &[String], types: &[DataType]) -> &'static [PortDef] {
 
 impl OnnxCpuFlowUnit {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        let session = Session::builder()
-            .map_err(onnx_error)?
+        Self::load_with_provider(path, &CpuExecutionProvider)
+    }
+
+    /// 按指定设备提供方加载模型（Issue #59 扩展点）。
+    pub fn load_with_provider(
+        path: impl AsRef<Path>,
+        provider: &dyn OnnxExecutionProvider,
+    ) -> Result<Self> {
+        let mut builder = provider
+            .configure(Session::builder().map_err(onnx_error)?)
+            .map_err(onnx_error)?;
+        let session = builder
             .commit_from_file(path.as_ref())
             .map_err(onnx_error)?;
-        Self::from_session(session)
+        let mut unit = Self::from_session(session)?;
+        unit.provider = provider.name().to_owned();
+        Ok(unit)
     }
 
     /// Builds the session from already-read ONNX model bytes.
@@ -77,6 +118,11 @@ impl OnnxCpuFlowUnit {
             .commit_from_memory(bytes)
             .map_err(onnx_error)?;
         Self::from_session(session)
+    }
+
+    /// 当前会话使用的设备提供方名字（默认 `cpu`）。
+    pub fn execution_provider(&self) -> &str {
+        &self.provider
     }
 
     fn from_session(session: Session) -> Result<Self> {
@@ -117,6 +163,7 @@ impl OnnxCpuFlowUnit {
             outputs: leaked_ports(&output_port_names, &output_types),
             input_names,
             output_names,
+            provider: "cpu".to_owned(),
             session: Mutex::new(session),
         })
     }

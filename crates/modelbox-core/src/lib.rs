@@ -19,6 +19,13 @@ mod onnx_cpu;
 #[cfg(feature = "onnx")]
 pub use onnx_cpu::OnnxCpuFlowUnit;
 
+/// ONNX 适配层的公开入口（执行设备扩展点，Issue #59）。
+#[cfg(feature = "onnx")]
+pub mod onnx {
+    pub use crate::onnx_cpu::{CpuExecutionProvider, OnnxExecutionProvider};
+    pub use ort::session::builder::SessionBuilder;
+}
+
 pub use compatibility::{
     compatibility_manifest, CompatibilityBoundary, CompatibilityManifest, CompatibilityStatus,
     C_ABI_VERSION, FLOWUNIT_RUST_API_VERSION, GRAPH_JSON_SCHEMA_VERSION,

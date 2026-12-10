@@ -146,3 +146,70 @@ fn dynamic_shape_metadata_is_declared_as_dtype_only() {
         _ => panic!("expected tensor_f32"),
     }
 }
+
+// ---- 设备 Provider 扩展点（Issue #59 第 4 项）---------------------------------
+
+use modelbox_core::onnx::OnnxExecutionProvider;
+
+#[test]
+fn default_provider_is_cpu() {
+    let unit = OnnxCpuFlowUnit::load(model("add2.onnx")).unwrap();
+    assert_eq!(unit.execution_provider(), "cpu");
+}
+
+#[test]
+fn custom_provider_is_invoked_and_recorded() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CONFIGURED: AtomicUsize = AtomicUsize::new(0);
+
+    struct RecordingProvider;
+    impl OnnxExecutionProvider for RecordingProvider {
+        fn name(&self) -> &'static str {
+            "recording"
+        }
+        fn configure(
+            &self,
+            builder: modelbox_core::onnx::SessionBuilder,
+        ) -> modelbox_core::Result<modelbox_core::onnx::SessionBuilder> {
+            CONFIGURED.fetch_add(1, Ordering::SeqCst);
+            Ok(builder)
+        }
+    }
+
+    let unit = OnnxCpuFlowUnit::load_with_provider(model("add2.onnx"), &RecordingProvider).unwrap();
+    assert_eq!(CONFIGURED.load(Ordering::SeqCst), 1, "provider must be configured exactly once");
+    assert_eq!(unit.execution_provider(), "recording");
+    // 自定义 provider 不影响推理语义
+    let out = unit
+        .process(&[f32_tensor(vec![2], vec![1.0, 2.0]), f32_tensor(vec![2], vec![3.0, 4.0])], &json!({}))
+        .expect("infer with custom provider");
+    match &out[0] {
+        Value::TensorF32(t) => assert_eq!(t.data(), &[4.0, 6.0]),
+        _ => panic!("expected tensor_f32"),
+    }
+}
+
+#[test]
+fn provider_configure_error_is_propagated() {
+    struct FailingProvider;
+    impl OnnxExecutionProvider for FailingProvider {
+        fn name(&self) -> &'static str {
+            "failing"
+        }
+        fn configure(
+            &self,
+            _builder: modelbox_core::onnx::SessionBuilder,
+        ) -> modelbox_core::Result<modelbox_core::onnx::SessionBuilder> {
+            Err(FlowError::Execution("device unavailable".to_owned()))
+        }
+    }
+    let result = OnnxCpuFlowUnit::load_with_provider(model("add2.onnx"), &FailingProvider);
+    let error = match result {
+        Ok(_) => panic!("provider failure must abort load"),
+        Err(error) => error,
+    };
+    match error {
+        FlowError::Execution(message) => assert!(message.contains("device unavailable")),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
