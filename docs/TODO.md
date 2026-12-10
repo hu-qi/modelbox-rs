@@ -115,10 +115,19 @@
   - **验收**：完整标注与评价脚本，确定的 CI smoke + 可重跑的完整评估；一张 `bus.jpg` 上识别了 5 个目标**不构成** mAP 证明。
   - **已交付（Issue #54）**：`eval-detection-map` 实现 COCO 101 点插值 mAP（逐图/类贪心 IoU 匹配、置信度排序、类别/图像边界、0.50:0.95 十阈值），严格校验 `license`/类别映射/图像数/框几何/置信度；CC0-1.0 自撰人工可核对子集 `benchmarks/fixtures/detection-map-handcheck.json`（6 图/9 GT/12 预测）与基线 `benchmarks/baselines/2026-12-10-detection-map-handcheck.json`（mAP@0.5=0.875，mAP@0.5:0.95≈0.782）；独立 Python 参考实现与 1e-9 对照脚本；Rust 单测 + Python 测试均进入现有 CI。真实许可数据集 + 固定 YOLOv8n 预测只要替换同一 JSON 预测集即可重跑，不在此仓库内置第三方图像。
 
-- [ ] **P1-03｜图像前后处理鲁棒性**
+- [x] **P1-03｜图像前后处理鲁棒性**
   - 测试非方形、奇数边长、极宽图、高分辨率、无目标、阈值边界、Letterbox 奇数 padding、RGB/BGR、框裁剪、空输出、恶意损坏文件。
   - 明确像素插值差异、原图坐标取整策略、COCO80 类别表、Raw YOLOv8 单输出数据布局。
   - **验收**：代码与 fixture 覆盖异常路径，类型/内存边界保持安全；支持格式只限实际验证的范围。
+  - **已补齐（Issue #53 / 2026-12-11）**：`crates/modelbox-cli/src/yolo_infer.rs` 的 tests 追加三类此前缺失的异常路径：
+    1. **维度边界**：8192 宽接受、8193 拒绝（错误文案含 `1..=8192`）、0×0 拒绝 —— 不 panic、不静默截断
+    2. **损坏文件**：PNG 魔数 + 垃圾数据走真实 `image::open` 错误路径（返回 `Err` 而非 panic）
+    3. **灰度输入口径**：灰度经 `to_rgb8()` 转换后三通道相等，不会被当成 BGR/单通道静默处理
+  - 既有用例已覆盖：非方形 / 奇数边长 / 极端长宽比 / 通道与 padding 值 / 坐标裁剪 / 阈值边界
+    （含恰好等于阈值）/ 空输出 / IoU 0 与 1 边界 / 退化框丢弃。
+  - **支持格式仅限 JPEG 与 PNG**：由 `image = "0.24.9"` 的编译 feature（`default-features = false`,
+    `features = ["jpeg", "png"]`）决定；其它格式（BMP/WebP/TIFF 等）**未编译进来**，会在解码阶段直接报错，
+    不做「碰巧能读」的承诺。
 
 - [x] **P1-04｜真实模型合同与授权**
   - 当前演示模型来自 `webml/yolov8n`；模型权重有 **AGPL-3.0** 合规义务，`bus.jpg` 为外部第三方素材。

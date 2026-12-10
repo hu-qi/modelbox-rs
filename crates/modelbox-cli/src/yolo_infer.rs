@@ -433,4 +433,76 @@ mod tests {
         std::fs::remove_file(&path).ok();
         assert!(result.is_err());
     }
+    // ---- Issue #53 (P1-03)：前后处理鲁棒性补充用例 ----
+    // 既有用例已覆盖：非方形 / 奇数边长 / 极端长宽比 / 通道与 padding / 坐标裁剪 / 阈值边界 /
+    // 空输出 / IoU 边界 / 退化框。这里补三类此前缺失的异常路径。
+
+    #[test]
+    fn letterbox_accepts_max_supported_side_and_rejects_beyond() {
+        // 8192 是维度上限：刚好接受。
+        let edge = RgbImage::new(8192, 1);
+        let (tensor, geometry) = letterbox(&edge).expect("8192 wide must be accepted");
+        assert_eq!(tensor.shape(), &[1, 3, SIDE as usize, SIDE as usize]);
+        assert_eq!(geometry.scaled_width, SIDE);
+        assert_eq!(
+            geometry.scaled_height, 1,
+            "1px tall source keeps at least one row"
+        );
+
+        // 超过上限必须报错而不是 panic 或静默截断。
+        let oversize = RgbImage::new(8193, 1);
+        let error = letterbox(&oversize).expect_err("8193 wide must be rejected");
+        assert!(
+            error.to_string().contains("1..=8192"),
+            "unexpected error text: {error}"
+        );
+
+        // 零尺寸同样拒绝（RgbImage::new(0,0) 是合法构造，但语义上不能 letterbox）。
+        let empty = RgbImage::new(0, 0);
+        assert!(
+            letterbox(&empty).is_err(),
+            "zero-sized image must be rejected"
+        );
+    }
+
+    #[test]
+    fn corrupted_image_file_is_rejected_without_panicking() {
+        // 用真实文件走 `image::open` 的错误路径：只有 PNG/JPEG 被编译进来，
+        // 损坏内容必须返回 Err（调用方 `yolo_infer::run` 会把它转成可读错误）。
+        let mut path = std::env::temp_dir();
+        path.push(format!("modelbox-corrupt-{}.png", std::process::id()));
+        // 合法 PNG 魔数 + 垃圾数据：能识别格式但解码失败。
+        std::fs::write(
+            &path,
+            [
+                0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0xde, 0xad, 0xbe, 0xef,
+            ],
+        )
+        .expect("write fixture");
+        let decoded = image::open(&path);
+        let _ = std::fs::remove_file(&path);
+        assert!(decoded.is_err(), "corrupted PNG must not decode");
+    }
+
+    #[test]
+    fn grayscale_input_is_converted_to_rgb_channels() {
+        // 口径：流水线只吃 RGB。灰色图经 `to_rgb8()` 转换后三通道相等，
+        // 不会被当成 BGR 或单通道张量静默处理。
+        let gray = image::GrayImage::from_pixel(2, 2, image::Luma([128]));
+        let rgb = image::DynamicImage::ImageLuma8(gray).to_rgb8();
+        let (tensor, _) = letterbox(&rgb).expect("grayscale must convert");
+        let plane = PIXELS;
+        let mut checked = 0usize;
+        for index in 0..plane {
+            let r = tensor.data()[index];
+            let g = tensor.data()[plane + index];
+            let b = tensor.data()[2 * plane + index];
+            if r == 114.0 / 255.0 && g == r && b == r {
+                continue; // padding
+            }
+            assert!((r - g).abs() < f32::EPSILON && (g - b).abs() < f32::EPSILON);
+            checked += 1;
+        }
+        assert!(checked > 0, "expected at least one converted pixel");
+    }
 }
