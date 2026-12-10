@@ -222,13 +222,37 @@ class LegacyImportTests(unittest.TestCase):
             ]),
         )
         self.assertEqual(len(report["unsupported_nodes"]), 9)
-        self.assertTrue(all(entry["code"] == "unmapped_flowunit" for entry in report["blockers"]))
+        node_blockers = [entry for entry in report["blockers"] if entry.get("node_id")]
+        self.assertTrue(all(entry["code"] == "unmapped_flowunit" for entry in node_blockers))
         for edge in report["normalized_edges"]:
             self.assertEqual(edge["status"], "unsupported")
             self.assertIsNone(edge["resolved"])
         # No legacy name or configuration value is silently dropped or executed.
         self.assertFalse(report["candidate_convertible"])
         self.assertTrue(report["requires_runtime_validation"])
+
+    def test_verbatim_upstream_file_normalizes_with_preamble_blockers(self):
+        """上游原样文件（非空 [driver] dir + [flow] 段 + 构建占位符）也必须能规范化。"""
+        fixture = ROOT / "examples" / "legacy_car_detection_upstream.toml"
+        graph, report = legacy.normalize_legacy(fixture.read_text(), fixture.name)
+        self.assertEqual(report["migration_status"], "blocked")
+        self.assertEqual(report["node_count"], 9)
+        self.assertEqual(report["edge_count"], 9)
+        self.assertEqual(graph["nodes"], [])
+        codes = {entry["code"] for entry in report["blockers"]}
+        # 上游特有的两项前置阻塞必须显式报告，而不是抛错或静默丢弃
+        self.assertIn("custom_driver", codes)
+        self.assertIn("unsupported_flow_section", codes)
+        self.assertIn("unmapped_flowunit", codes)
+        self.assertFalse(report["candidate_convertible"])
+        # 可执行路径仍然 fail-closed：同一文件走 convert 必须被拒绝
+        with self.assertRaises(legacy.LegacyImportError):
+            legacy.convert_legacy(fixture.read_text(), fixture.name)
+        # 只读分析路径给出同样的结论
+        analysis = legacy.analyze_legacy(fixture.read_text(), fixture.name)
+        self.assertEqual(analysis["node_count"], 9)
+        self.assertFalse(analysis["candidate_convertible"])
+        self.assertTrue(any(i["code"] == "custom_driver" for i in analysis["issues"]))
 
     def test_native_graph_round_trip_is_lossless_for_reviewed_subset(self):
         fixture = ROOT / "examples" / "legacy_modelbox_hello.toml"

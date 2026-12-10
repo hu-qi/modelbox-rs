@@ -37,6 +37,38 @@ graphconf = '''digraph hello_legacy {
 }'''
 ```
 
+## Upstream file shape (verbatim `car_detection.toml.in`)
+
+The real upstream file has three shapes our strict importer rejects by design:
+
+```toml
+[driver]
+dir = ["@DEMO_CAR_DETECTION_FLOWUNIT_DIR@"]   # external plugin directory
+[flow]
+desc = "car detection for video streams"       # presentation only
+[graph]
+format = "graphviz"
+graphconf = """digraph car_detection { ... }"""
+```
+
+`normalize_legacy` (and the read-only preflight `analyze_legacy`) accept this shape and
+report every difference instead of failing or silently dropping it:
+
+| Upstream construct | Reported as |
+|---|---|
+| non-empty `[driver] dir` (or unknown `[driver]` keys) | `custom_driver` blocker |
+| `[flow]` section | `unsupported_flow_section` blocker (carries no graph semantics) |
+| `@DEMO_*@` build-time placeholders | kept verbatim in option **names**; the report never echoes option values |
+| known-but-unimplemented FlowUnits (`video_input`, `yolov4_post`, ...) | per-node `unmapped_flowunit` blocker |
+| `device=cuda` / nonzero `deviceid` | per-node `non_cpu_device` / `nonzero_deviceid` blocker |
+
+Result for the upstream fixture ([examples/legacy_car_detection_upstream.toml](../examples/legacy_car_detection_upstream.toml)):
+**9 nodes / 9 edges fully represented, `migration_status = "blocked"`, `graph.nodes = []`** — i.e.
+nothing is executable, yet nothing is lost either.
+
+The **executable** path (`convert_legacy`, Studio's 导入) stays fail-closed: the same file is rejected
+with `LegacyImportError`, because running it would require the legacy C++ plugins and CUDA drivers.
+
 ## Fail-closed / unsupported
 
 **No automatic conversion** is performed for unknown legacy FlowUnits, GPU/CUDA/Ascend devices, nonzero `deviceid`, custom driver directories, model loading, external libraries, network/HTTP/video IO, subgraphs, loops/conditional edges, Graphviz implicit node declarations, general Graphviz features, unsupported node attributes or arbitrary options. An unsupported attribute produces a specific error instead of silently changing the graph's semantics.

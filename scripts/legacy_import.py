@@ -144,6 +144,63 @@ def _read_graph_text(text, filename):
     return graph["graphconf"], capacity
 
 
+def _read_graph_text_lenient(text, filename):
+    """Like `_read_graph_text`, but reports section/driver problems instead of failing.
+
+    Used by `normalize_legacy` only: the goal there is to represent **every**
+    declaration of a real-world legacy graph (e.g. the upstream car_detection
+    demo) and surface explicit blockers. The executable path stays strict.
+    """
+    issues = []
+    if filename.lower().endswith(".dot"):
+        return text, None, issues
+    if not filename.lower().endswith((".toml", ".conf")):
+        raise LegacyImportError("expected a .dot, .toml or .conf ModelBox graph")
+    try:
+        document = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise LegacyImportError(f"invalid TOML: {error}") from error
+    if not isinstance(document, dict):
+        raise LegacyImportError("legacy TOML must decode to a table")
+    extra_sections = sorted(set(document) - {"graph", "driver", "flow"})
+    if extra_sections:
+        issues.append({
+            "node_id": None,
+            "code": "unsupported_sections",
+            "detail": f"additional TOML sections: {extra_sections}",
+        })
+    graph = document.get("graph")
+    if not isinstance(graph, dict) or set(graph) - {"format", "graphconf", "queue_capacity"}:
+        raise LegacyImportError("[graph] requires only format, graphconf and queue_capacity")
+    if graph.get("format") != "graphviz" or not isinstance(graph.get("graphconf"), str):
+        raise LegacyImportError('[graph] requires format="graphviz" and string graphconf')
+    capacity = graph.get("queue_capacity", None)
+    if capacity is not None and (not isinstance(capacity, int) or isinstance(capacity, bool) or not 1 <= capacity <= 65536):
+        raise LegacyImportError("[graph] queue_capacity must be an integer in 1..=65536")
+    driver = document.get("driver", {})
+    if not isinstance(driver, dict):
+        raise LegacyImportError("[driver] must be a table")
+    if set(driver) - {"dir"}:
+        issues.append({
+            "node_id": None,
+            "code": "custom_driver",
+            "detail": f"unsupported [driver] keys: {sorted(set(driver) - {'dir'})}",
+        })
+    if driver.get("dir", "") != "":
+        issues.append({
+            "node_id": None,
+            "code": "custom_driver",
+            "detail": "external driver directory requires native implementation",
+        })
+    if document.get("flow"):
+        issues.append({
+            "node_id": None,
+            "code": "unsupported_flow_section",
+            "detail": "the legacy [flow] description section carries no graph semantics and is ignored",
+        })
+    return graph["graphconf"], capacity, issues
+
+
 def convert_legacy(text, filename):
     if not isinstance(text, str) or len(text.encode("utf-8")) > 128 * 1024:
         raise LegacyImportError("legacy graph must be a UTF-8 text document up to 128 KiB")
@@ -431,7 +488,7 @@ def normalize_legacy(text, filename):
     """
     if not isinstance(text, str) or len(text.encode("utf-8")) > 128 * 1024:
         raise LegacyImportError("legacy graph must be a UTF-8 text document up to 128 KiB")
-    source, capacity = _read_graph_text(text, filename)
+    source, capacity, preamble_blockers = _read_graph_text_lenient(text, filename)
     match = DOT_HEAD.fullmatch(source)
     if not match:
         raise LegacyImportError("expected simple 'digraph NAME { ... }' (no subgraphs)")
@@ -471,7 +528,7 @@ def normalize_legacy(text, filename):
         raise LegacyImportError("legacy graph needs declared nodes and explicit edges")
 
     normalized = {}
-    blockers = list(graph_default_blockers)
+    blockers = list(preamble_blockers) + list(graph_default_blockers)
     for node_id, attrs in declarations.items():
         kind = attrs.get("type")
         device = attrs.get("device", "cpu")
