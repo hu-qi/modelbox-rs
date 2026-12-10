@@ -8,8 +8,8 @@
 
 use std::path::PathBuf;
 
-use modelbox_core::{FlowUnit, TensorF32, TensorI64, Value};
 use modelbox_core::{FlowError, OnnxCpuFlowUnit};
+use modelbox_core::{FlowUnit, TensorF32, TensorI64, Value};
 use serde_json::json;
 
 fn model(name: &str) -> PathBuf {
@@ -39,11 +39,21 @@ fn multi_input_runs_and_respects_dynamic_length() {
         let a: Vec<f32> = (0..length).map(|i| i as f32).collect();
         let b: Vec<f32> = (0..length).map(|i| 10.0 * (i as f32 + 1.0)).collect();
         let out = unit
-            .process(&[f32_tensor(vec![length], a.clone()), f32_tensor(vec![length], b.clone())], &json!({}))
+            .process(
+                &[
+                    f32_tensor(vec![length], a.clone()),
+                    f32_tensor(vec![length], b.clone()),
+                ],
+                &json!({}),
+            )
             .expect("multi-input infer");
         match &out[0] {
             Value::TensorF32(tensor) => {
-                assert_eq!(tensor.shape(), &[length], "dynamic dim must be resolved from runtime input");
+                assert_eq!(
+                    tensor.shape(),
+                    &[length],
+                    "dynamic dim must be resolved from runtime input"
+                );
                 let expected: Vec<f32> = a.iter().zip(b.iter()).map(|(x, y)| x + y).collect();
                 assert_eq!(tensor.data(), expected.as_slice());
             }
@@ -60,7 +70,10 @@ fn multi_output_returns_each_port_in_order() {
     assert_eq!(names, vec!["left", "right"]);
 
     let out = unit
-        .process(&[f32_tensor(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0])], &json!({}))
+        .process(
+            &[f32_tensor(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0])],
+            &json!({}),
+        )
         .expect("multi-output infer");
     assert_eq!(out.len(), 2);
     match (&out[0], &out[1]) {
@@ -76,14 +89,21 @@ fn multi_output_returns_each_port_in_order() {
 #[test]
 fn int64_output_is_preserved_as_int64() {
     let unit = OnnxCpuFlowUnit::load(model("argmax_i64.onnx")).unwrap();
-    assert_eq!(unit.outputs()[0].data_type, modelbox_core::DataType::TensorI64);
+    assert_eq!(
+        unit.outputs()[0].data_type,
+        modelbox_core::DataType::TensorI64
+    );
 
     let out = unit
         .process(&[f32_tensor(vec![4], vec![0.1, 0.9, 0.3, 0.2])], &json!({}))
         .expect("argmax infer");
     match &out[0] {
         Value::TensorI64(tensor) => {
-            assert_eq!(tensor.shape(), &[] as &[usize], "scalar output has empty shape");
+            assert_eq!(
+                tensor.shape(),
+                &[] as &[usize],
+                "scalar output has empty shape"
+            );
             assert_eq!(tensor.data(), &[1]);
         }
         other => panic!("expected tensor_i64, got {:?}", other.data_type()),
@@ -108,8 +128,14 @@ fn wrong_input_arity_is_rejected_with_port_names() {
         .expect_err("arity mismatch must fail");
     match error {
         FlowError::Execution(message) => {
-            assert!(message.contains("expects 2 input"), "unexpected message: {message}");
-            assert!(message.contains("a, b"), "message should list port names: {message}");
+            assert!(
+                message.contains("expects 2 input"),
+                "unexpected message: {message}"
+            );
+            assert!(
+                message.contains("a, b"),
+                "message should list port names: {message}"
+            );
         }
         other => panic!("unexpected error kind: {other:?}"),
     }
@@ -120,14 +146,14 @@ fn dtype_mismatch_is_rejected_before_running() {
     let unit = OnnxCpuFlowUnit::load(model("add2.onnx")).unwrap();
     let bad = Value::TensorI64(TensorI64::new(vec![2], vec![1, 2]).unwrap());
     let error = unit
-        .process(
-            &[bad, f32_tensor(vec![2], vec![1.0, 2.0])],
-            &json!({}),
-        )
+        .process(&[bad, f32_tensor(vec![2], vec![1.0, 2.0])], &json!({}))
         .expect_err("dtype mismatch must fail");
     match error {
         FlowError::Execution(message) => {
-            assert!(message.contains("expects TensorF32"), "unexpected message: {message}");
+            assert!(
+                message.contains("expects TensorF32"),
+                "unexpected message: {message}"
+            );
         }
         other => panic!("unexpected error kind: {other:?}"),
     }
@@ -137,9 +163,15 @@ fn dtype_mismatch_is_rejected_before_running() {
 fn dynamic_shape_metadata_is_declared_as_dtype_only() {
     // 端口只声明 dtype；具体维度在运行时解析（split2 的输入是 [N,2]）。
     let unit = OnnxCpuFlowUnit::load(model("split2.onnx")).unwrap();
-    assert_eq!(unit.inputs()[0].data_type, modelbox_core::DataType::TensorF32);
+    assert_eq!(
+        unit.inputs()[0].data_type,
+        modelbox_core::DataType::TensorF32
+    );
     let out = unit
-        .process(&[f32_tensor(vec![3, 2], vec![1., 2., 3., 4., 5., 6.])], &json!({}))
+        .process(
+            &[f32_tensor(vec![3, 2], vec![1., 2., 3., 4., 5., 6.])],
+            &json!({}),
+        )
         .expect("dynamic batch infer");
     match &out[0] {
         Value::TensorF32(left) => assert_eq!(left.shape(), &[3, 1]),
@@ -177,11 +209,21 @@ fn custom_provider_is_invoked_and_recorded() {
     }
 
     let unit = OnnxCpuFlowUnit::load_with_provider(model("add2.onnx"), &RecordingProvider).unwrap();
-    assert_eq!(CONFIGURED.load(Ordering::SeqCst), 1, "provider must be configured exactly once");
+    assert_eq!(
+        CONFIGURED.load(Ordering::SeqCst),
+        1,
+        "provider must be configured exactly once"
+    );
     assert_eq!(unit.execution_provider(), "recording");
     // 自定义 provider 不影响推理语义
     let out = unit
-        .process(&[f32_tensor(vec![2], vec![1.0, 2.0]), f32_tensor(vec![2], vec![3.0, 4.0])], &json!({}))
+        .process(
+            &[
+                f32_tensor(vec![2], vec![1.0, 2.0]),
+                f32_tensor(vec![2], vec![3.0, 4.0]),
+            ],
+            &json!({}),
+        )
         .expect("infer with custom provider");
     match &out[0] {
         Value::TensorF32(t) => assert_eq!(t.data(), &[4.0, 6.0]),

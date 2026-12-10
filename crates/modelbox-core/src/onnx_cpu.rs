@@ -127,7 +127,9 @@ impl OnnxCpuFlowUnit {
 
     fn from_session(session: Session) -> Result<Self> {
         if session.inputs().is_empty() || session.outputs().is_empty() {
-            return Err(onnx_error("model must declare at least one input and one output"));
+            return Err(onnx_error(
+                "model must declare at least one input and one output",
+            ));
         }
 
         let mut input_names = Vec::with_capacity(session.inputs().len());
@@ -186,13 +188,13 @@ fn tensor_ref_for<'a>(
 ) -> Result<ort::value::ValueRef<'a, ort::value::DynValueTypeMarker>> {
     match (value, expected) {
         (Value::TensorF32(tensor), DataType::TensorF32) => {
-            let view = TensorRef::from_array_view((tensor.shape(), tensor.data()))
-                .map_err(onnx_error)?;
+            let view =
+                TensorRef::from_array_view((tensor.shape(), tensor.data())).map_err(onnx_error)?;
             Ok(view.into_dyn())
         }
         (Value::TensorI64(tensor), DataType::TensorI64) => {
-            let view = TensorRef::from_array_view((tensor.shape(), tensor.data()))
-                .map_err(onnx_error)?;
+            let view =
+                TensorRef::from_array_view((tensor.shape(), tensor.data())).map_err(onnx_error)?;
             Ok(view.into_dyn())
         }
         (other, expected) => Err(onnx_error(format!(
@@ -226,8 +228,10 @@ impl FlowUnit for OnnxCpuFlowUnit {
         }
 
         // 逐端口校验 dtype：错配在调用 ORT 前就失败，避免「跑通了但类型被悄悄转掉」。
-        let mut feed: Vec<(String, ort::value::ValueRef<'_, ort::value::DynValueTypeMarker>)> =
-            Vec::with_capacity(values.len());
+        let mut feed: Vec<(
+            String,
+            ort::value::ValueRef<'_, ort::value::DynValueTypeMarker>,
+        )> = Vec::with_capacity(values.len());
         for (value, (port, name)) in values
             .iter()
             .zip(self.inputs.iter().zip(self.input_names.iter()))
@@ -242,9 +246,9 @@ impl FlowUnit for OnnxCpuFlowUnit {
         for (index, port) in self.outputs.iter().enumerate() {
             // SessionOutputs 只按名字索引；按 session.outputs() 的顺序取名字即可保证顺序一致。
             let name = &self.output_names[index];
-            let value = outputs.get(name.as_str()).ok_or_else(|| {
-                onnx_error(format!("missing output #{index} ({name})"))
-            })?;
+            let value = outputs
+                .get(name.as_str())
+                .ok_or_else(|| onnx_error(format!("missing output #{index} ({name})")))?;
             result.push(match port.data_type {
                 DataType::TensorF32 => {
                     let (shape, data) = value.try_extract_tensor::<f32>().map_err(onnx_error)?;
