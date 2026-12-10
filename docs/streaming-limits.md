@@ -1,0 +1,69 @@
+# Streaming limits, backpressure and shutdown semantics
+
+Scope: `Runtime::open_stream` → `StreamSession`. This document is the authoritative
+statement of **what is guaranteed** and **what is explicitly not promised**, following
+Issue #3's "document limits and metrics; avoid promises of immediate forced thread
+cancellation" requirement.
+
+## Bounded memory
+
+| Queue | Bound | Observer |
+|---|---|---|
+| ingress (`StreamOptions::new(ingress, egress)`) | `ingress` frames | `ingest` blocks/`ingest_timeout` returns `Stream` error |
+| per-edge channels | graph `queue_capacity` | producer node blocks |
+| egress | `egress` frames | `next_frame_timeout` returns `Stream` error |
+
+All queues are **bounded**; there is no unbounded buffering anywhere on the streaming
+path. A slow consumer therefore applies backpressure instead of growing memory —
+proven by `tests/streaming.rs::egress_backpressure_stalls_producer_when_consumer_stops`
+and `tests/stream_failure_injection.rs::consumer_stops_reading_then_finish_still_drains_without_deadlock`.
+
+## Shutdown semantics
+
+| Call | Meaning |
+|---|---|
+| `finish()` | Close ingress, drain the pipeline, join every worker, return a summary. Errors recorded by workers are returned instead of a summary. |
+| `close()` | Alias for `cancel("closed by caller")`. |
+| `cancel(reason)` | Stop the pipeline immediately, record the reason, return already-queued terminal frames. |
+
+**Cooperative cancellation only.** A third-party `FlowUnit` blocked inside `process`
+cannot be interrupted from another thread; `cancel` returns only after that call
+returns. `tests/stream_failure_injection.rs::blocked_unit_delays_cancel_but_returns_within_bound`
+pins this semantics (cancel waits at least the blocking duration, but is bounded by the
+unit returning). Worker isolation / forced termination is **not** implemented — it is
+tracked as P2-02 in `docs/TODO.md` and would require processes or OS-level signals,
+which this crate deliberately does not promise.
+
+## Error propagation
+
+- A `FlowUnit` returning `Err` or panicking becomes a terminal stream error carrying the
+  **node id**, and the session rejects further `ingest` calls.
+- A downstream failure that happens after some frames have already been delivered must
+  surface as `Err`, not as a clean end-of-stream; this is asserted by
+  `downstream_failure_after_first_frame_is_reported_with_node_id`.
+- `Ok(None)` from `next_frame*` means *clean* end of stream (every ingress frame was
+  consumed and all workers exited normally).
+
+## Metrics
+
+`StreamSession` exposes: `frames_ingested()`, `frames_received()`, `is_cancelled()`,
+`terminal_ports()`; `StreamSummary` carries `frames_ingested`, `frames_received`,
+`frames` (not yet returned), `cancelled`, `close_reason`. Per-run resource usage is
+available through `memstat` (`run-memory`) and trace events.
+
+## Soak coverage (honest statement)
+
+`tests/stream_failure_injection.rs::soak_1000_frames_with_tiny_queues_loses_nothing`
+is a **compressed soak**: 1000 frames with `ingress=4` / `egress=4`, a concurrent
+producer and consumer, asserting zero loss and bounded completion time.
+
+A **24-hour** soak has **not** been run; it requires a long-lived host. The compressed
+test plus bounded queues are the current evidence. This is deliberately stated rather
+than implied.
+
+## Out of scope (no promise)
+
+- Forced thread termination of a blocked FlowUnit.
+- Worker pooling / CPU compute pool (P2-02).
+- Windowed joins, multi-source graphs, dynamic reconfiguration while streaming.
+- Long-running resource reclamation guarantees beyond `finish`/`cancel`.
