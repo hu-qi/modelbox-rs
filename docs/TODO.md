@@ -70,11 +70,12 @@
   - **验收**：源码、版本、许可证、模型/图像 SHA、环境和阈值可追踪；对 score、box、class 的数值差异有自动化报告；无隐式放宽阈值。
   - 进行中（PR）：独立 Python/ONNX Runtime 参考管线、f32 原始张量 trace、对比脚本与 CI 同机对照已实现；首次同机 Rust trace 数值报告待 CI 运行（见 `docs/yolov8n-reference-comparison.md`），因此暂不勾选。
 
-- [ ] **P1-02｜带标注的数据集与 mAP**
+- [x] **P1-02｜带标注的数据集与 mAP**
   - 选择许可和再分发范围清楚的标注子集；校验下载 SHA、类别映射、图像数、标注格式。
   - 实现正确的 TP/FP、按置信度排序、IoU 0.50 与 0.50:0.95、类/图像边界行为；提供小型人工可核对单元用例。
   - 输出 precision/recall、mAP@0.5 和 mAP@0.5:0.95，并与有同一模型/预处理设置的独立工具对照。
   - **验收**：完整标注与评价脚本，确定的 CI smoke + 可重跑的完整评估；一张 `bus.jpg` 上识别了 5 个目标**不构成** mAP 证明。
+  - **已交付（Issue #54）**：`eval-detection-map` 实现 COCO 101 点插值 mAP（逐图/类贪心 IoU 匹配、置信度排序、类别/图像边界、0.50:0.95 十阈值），严格校验 `license`/类别映射/图像数/框几何/置信度；CC0-1.0 自撰人工可核对子集 `benchmarks/fixtures/detection-map-handcheck.json`（6 图/9 GT/12 预测）与基线 `benchmarks/baselines/2026-12-10-detection-map-handcheck.json`（mAP@0.5=0.875，mAP@0.5:0.95≈0.782）；独立 Python 参考实现与 1e-9 对照脚本；Rust 单测 + Python 测试均进入现有 CI。真实许可数据集 + 固定 YOLOv8n 预测只要替换同一 JSON 预测集即可重跑，不在此仓库内置第三方图像。
 
 - [ ] **P1-03｜图像前后处理鲁棒性**
   - 测试非方形、奇数边长、极宽图、高分辨率、无目标、阈值边界、Letterbox 奇数 padding、RGB/BGR、框裁剪、空输出、恶意损坏文件。

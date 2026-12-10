@@ -1,0 +1,96 @@
+{
+  "dataset": "hand-checkable synthetic detection subset",
+  "license": "CC0-1.0 (self-authored boxes; no third-party imagery is redistributed)",
+  "provenance": {
+    "author": "modelbox-rs contributors",
+    "method": "hand-authored ground truth and one fixed prediction set",
+    "purpose": "deterministic conformance fixture for the COCO-style mAP evaluator",
+    "images": "synthetic canvases described only by width/height; no pixel data is stored"
+  },
+  "expected_image_count": 6,
+  "classes": ["person", "bus"],
+  "notes": "Six synthetic images that exercise perfect matches, a false positive ranked after a true positive, a wrong-class prediction, two ground truths each matched (the second through a near-duplicate box at IoU 0.98), a prediction in an image with no ground-truth box of its class (counted as a false positive), multiple ground-truth boxes and an IoU of exactly 0.50. Duplicate detections on one ground truth and cross-image isolation are exercised by the Rust and Python unit tests, not this fixture. Coordinates are original-image xyxy pixels. This is a hand-verifiable unit case, not a trained-model accuracy claim.",
+  "images": [
+    {
+      "id": 1,
+      "width": 640,
+      "height": 480,
+      "annotations": [
+        {"class_id": 0, "bbox": [10, 10, 110, 210]},
+        {"class_id": 1, "bbox": [200, 100, 400, 300]}
+      ],
+      "predictions": [
+        {"class_id": 0, "confidence": 0.95, "bbox": [10, 10, 110, 210]},
+        {"class_id": 1, "confidence": 0.90, "bbox": [200, 100, 400, 300]}
+      ],
+      "case": "two exact matches; AP contribution 1.0 at every threshold"
+    },
+    {
+      "id": 2,
+      "width": 640,
+      "height": 480,
+      "annotations": [
+        {"class_id": 0, "bbox": [50, 50, 250, 350]}
+      ],
+      "predictions": [
+        {"class_id": 0, "confidence": 0.80, "bbox": [52, 52, 252, 352]},
+        {"class_id": 0, "confidence": 0.60, "bbox": [400, 10, 500, 100]}
+      ],
+      "case": "true positive ranked before a false positive"
+    },
+    {
+      "id": 3,
+      "width": 640,
+      "height": 480,
+      "annotations": [
+        {"class_id": 1, "bbox": [100, 100, 300, 250]}
+      ],
+      "predictions": [
+        {"class_id": 0, "confidence": 0.70, "bbox": [100, 100, 200, 200]},
+        {"class_id": 1, "confidence": 0.65, "bbox": [102, 102, 298, 248]}
+      ],
+      "case": "wrong class id never matches a bus; overlapping person prediction is a false positive"
+    },
+    {
+      "id": 4,
+      "width": 640,
+      "height": 480,
+      "annotations": [
+        {"class_id": 0, "bbox": [0, 0, 100, 100]},
+        {"class_id": 0, "bbox": [100, 100, 200, 200]}
+      ],
+      "predictions": [
+        {"class_id": 0, "confidence": 0.99, "bbox": [0, 0, 100, 100]},
+        {"class_id": 0, "confidence": 0.55, "bbox": [100, 101, 200, 201]}
+      ],
+      "case": "two ground truths each matched; the second through a near-duplicate box at IoU 0.98, so recall is 1.0"
+    },
+    {
+      "id": 5,
+      "width": 640,
+      "height": 480,
+      "annotations": [
+        {"class_id": 0, "bbox": [0, 0, 10, 10]}
+      ],
+      "predictions": [
+        {"class_id": 0, "confidence": 0.75, "bbox": [0, 0, 10, 5]}
+      ],
+      "case": "IoU exactly 0.50: matches at 0.50 and misses at 0.55"
+    },
+    {
+      "id": 6,
+      "width": 640,
+      "height": 480,
+      "annotations": [
+        {"class_id": 1, "bbox": [100, 100, 300, 250]},
+        {"class_id": 0, "bbox": [400, 50, 500, 150]}
+      ],
+      "predictions": [
+        {"class_id": 1, "confidence": 0.70, "bbox": [100, 100, 200, 200]},
+        {"class_id": 1, "confidence": 0.65, "bbox": [102, 102, 298, 248]},
+        {"class_id": 0, "confidence": 0.55, "bbox": [400, 50, 500, 150]}
+      ],
+      "case": "a low-IoU bus prediction is a false positive, the tighter bus box matches the single bus ground truth, and the person box matches exactly"
+    }
+  ]
+}

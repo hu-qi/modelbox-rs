@@ -14,6 +14,7 @@ mod bench_yolo;
 mod bench_yolo_compare;
 #[cfg(feature = "onnx")]
 mod bench_yolo_transport;
+mod detection_map;
 mod edge_sim;
 #[cfg(feature = "mem-profile")]
 mod memory_profile;
@@ -53,6 +54,7 @@ fn usage() -> &'static str {
   modelbox eval-mnist-csv <model.onnx> <labeled-test.csv> [min_correct]   (requires --features onnx)
   modelbox eval-mnist-idx <model.onnx> <images.idx3-ubyte> <labels.idx1-ubyte> [min_correct]   (requires --features onnx)
   modelbox postprocess-yolo <tensor.json|infer-output.json> <model_width> <model_height> [confidence] [iou] [max_detections]
+  modelbox eval-detection-map <labeled-detections.json> [min_map50]
   modelbox detect-yolov8 <yolov8n.onnx> <image.jpg|png> [confidence] [iou] [--trace-dir DIR]   (requires --features onnx)
   modelbox bench <model.onnx> <tensor.json> [iterations] [warmup]   (requires --features onnx)
   modelbox bench-batch <model.onnx> <tensor.json> [items] [warmup]   (requires --features onnx)
@@ -96,6 +98,7 @@ fn execute() -> Result<(), FlowError> {
     match command.as_str() {
         "edge-sim" => edge_sim::run()?,
         "postprocess-yolo" => yolo_post::run(args.collect())?,
+        "eval-detection-map" => detection_map::run(args.collect())?,
         #[cfg(feature = "onnx")]
         "detect-yolov8" => yolo_infer::run(args.collect())?,
         #[cfg(feature = "onnx")]
