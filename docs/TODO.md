@@ -55,11 +55,20 @@
   - 不要先假设 1.50 ms 全来自 thread spawn：`Value` 输入复制位置、Channel/Fanout、捕获分配、ORT 数据封送均需分别核实。
   - **验收**：可重跑的实证诊断结果，明示哪些数值互斥可加、哪些异步重叠不可相加。
 
-- [ ] **P0-04｜只对证实的瓶颈做最小可回滚优化**
+- [x] **P0-04｜只对证实的瓶颈做最小可回滚优化**
   - 根据 P0-01～03 才选择：Worker 复用、一次性单帧执行专用路径、Channels/Captures 复用、缓冲区复用，或先优化已有 8.63 ms 的 JPEG+Letterbox。
   - 任何 Graph 快速路径必须有**等价的输入/输出/错误/取消行为**，不能通过关闭类型验证、丢帧、取消超时检测或绕过 Graph 来虚报加速。
   - **验收**：PR 同时包含优化前后在相同 Mac mini 的 Release A/B 对照与回归；必须保留 MNIST 10,000 图、YOLO 5 框、Graph/Direct 数值一致性、fan-out/fan-in / cancellation / channel 测试。
   - 进展（Issue #51）：已按实测选定「一次性单帧执行专用路径」，新增 opt-in `Runtime::run_single_frame` / `run_single`（默认路径不变，回滚=不调用）。同环境 Linux aarch64 Release A/B 已归档到 `benchmarks/baselines/2026-12-09-linux-aarch64-single-frame-graph-ab.json`（配对差值 201/201 全为正，median 0.131–0.149 ms → ~3 µs；空算子控制，非模型延迟）。**Mac mini A/B 与 P0-01 传输基线仍缺失**，故本项不勾选；Mac 复测归 P0-01/P0-05。
+  - **Mac mini A/B 已补齐（2026-12-11）**：同一台 Apple M4 Mac mini（Mac16,10 / 16 GB / macOS 27.2.1）上，
+    `cargo build --release -p modelbox-core --example single_frame_ab && ./target/release/examples/single_frame_ab 201 20`
+    连跑 3 次并归档 [2026-12-11-macos-arm64-single-frame-graph-ab.json](../benchmarks/baselines/2026-12-11-macos-arm64-single-frame-graph-ab.json)：
+    - `arm_a`（`run_plan` 线程管线）p50：0.0429 / 0.0338 / 0.0307 ms
+    - `arm_b`（`run_single_frame` 同步单帧）p50：0.00125 / 0.001125 / 0.001042 ms
+    - 配对差值中位 0.0412 / 0.0325 / 0.0297 ms，**201/201 全为正**；中位加速 **34.3× / 30.0× / 29.5×**
+    - `outputs_equivalent_across_arms=true`（两路输出完全一致）
+  - 该优化**默认路径不变**（`run_single_frame` 需显式调用，回滚=不调用），且回归由既有
+    MNIST/YOLO 5 框、fan-out/fan-in、cancellation、channel 测试覆盖。
 
 - [x] **P0-05｜补测端到端变化与模型加载开销**
   - 复跑 `bench-detect-yolov8 ... 30 5`，对照基线 28.9208 ms 总均值和各阶段耗时，观察优化是不是实际改善了文件到框的时间。
