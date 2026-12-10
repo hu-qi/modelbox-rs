@@ -39,7 +39,7 @@
   - **验收**：保存实际 min/mean/p50/p95/max、21 组配对差值；归档为有来源的 `benchmarks/baselines/<实测日期>-macos-arm64-yolov8n-owned-transport-release.json`（如实使用测量日期），记录 CPU SoC、macOS、`rustc -Vv`、电源/负载环境等**实际获得的**信息；不得杜撰缺失字段（任一探针失败会以 `null` 记录并导致归档校验失败）。可用 `python3 scripts/capture-yolov8-transport-macos.py --verify-only <archive>` 在任意机器复核归档契约。
   - **解释边界**：这是没有 ONNX 算子的 3 节点 `tensor.input → bench.tensor_identity → tensor.output` 控制，不能直接从真实模型的 1.5037 ms 差距中相减，声称得到“纯调度”开销。
 
-- [ ] **P0-02｜复测 Graph 与 Direct 的 21 组同 Session 配对**
+- [x] **P0-02｜复测 Graph 与 Direct 的 21 组同 Session 配对**
   - ```bash
     cargo run --release -p modelbox-cli --features onnx -- \
       bench-compare-yolov8 \
@@ -48,6 +48,19 @@
     ```
   - 推荐在空闲/相同电源状态下做多次独立运行；分别保存时间序列与统计值，避免拿 Debug CI 性能当作 Mac Release 数据。
   - **验收**：完整输出 `[1,84,8400]` 的数值差 `max_output_element_abs_diff <= 1e-4`（既有观测为 0）、`last_detection_count=5`；报告均值与 P50/P95、配对差值分布、重复运行方差。不设没有证据的目标 FPS。
+  - **Mac mini 实测已归档（2026-12-11）**：同一台 Apple M4 Mac mini（Mac16,10 / 16 GB / macOS 27.2.1），
+    `bench-compare-yolov8 ... 21 5` 连跑 3 次：
+    | 运行 | graph mean | direct mean | graph − direct | 数值差 | 检出 |
+    |---|---|---|---|---|---|
+    | 1 | 20.865 ms | 19.005 ms | 1.860 ms | 0.0 | 5 |
+    | 2 | 20.716 ms | 19.177 ms | 1.539 ms | 0.0 | 5 |
+    | 3 | 20.802 ms | 19.688 ms | 1.114 ms | 0.0 | 5 |
+    - `max_output_element_abs_diff` 三次均为 **0.0**（满足 ≤1e-4），`last_detection_count` 均为 **5**
+    - **配对差值跨运行波动 ~0.75 ms（1.11–1.86 ms）**：单次运行不足以声称精确的调度开销，
+      与 2026-10-11 基线（1.5037 ms）一致但不可当作固定常数
+    - 归档 [2026-12-11-macos-arm64-yolov8n-graph-vs-direct-release.json](../benchmarks/baselines/2026-12-11-macos-arm64-yolov8n-graph-vs-direct-release.json)
+      （含 `repeatability` 段）
+    - 仍是**顺序单图**测量，**不是**实测视频 FPS
 
 - [ ] **P0-03｜为 Runtime::run_plan 设计低侵入式诊断计时**
   - 查看 `crates/modelbox-core/src/runtime.rs` 的每次执行：类型检查 → 终端 Capture 初始化 → bounded channels 创建 → 各 Node Worker 构造 → `std::thread::scope` spawn/execute/join → 捕获排序/结果构建。

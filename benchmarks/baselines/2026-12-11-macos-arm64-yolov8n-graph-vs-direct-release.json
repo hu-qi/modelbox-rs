@@ -1,0 +1,109 @@
+{
+  "alternating_starting_path": true,
+  "benchmark": "yolov8n_paired_graph_vs_direct_same_onnx_session",
+  "descriptive_gap": {
+    "graph_minus_direct_mean_ms": 1.5388632380952387,
+    "graph_to_direct_mean_ratio": 1.0802459017105823,
+    "paired_graph_minus_direct_ms": [
+      1.873167,
+      1.731459,
+      1.132833,
+      2.059582,
+      0.975001,
+      2.150334,
+      2.077042,
+      1.559375,
+      1.371708,
+      1.919251,
+      1.31325,
+      1.240417,
+      2.964791,
+      1.84625,
+      1.374042,
+      1.388042,
+      1.856667,
+      0.448125,
+      1.2955,
+      0.515917,
+      1.223375
+    ],
+    "warning": "NOT pure Graph scheduler cost. Direct FlowUnit and Graph differ in worker creation, input ownership, channels/capture and output representation. Both call the same ORT backend and session."
+  },
+  "direct_flowunit_ms": {
+    "max": 19.813375,
+    "mean": 19.17684523809524,
+    "min": 18.593,
+    "p50": 19.108458,
+    "p95": 19.660334
+  },
+  "graph_ms": {
+    "max": 21.890417,
+    "mean": 20.71570847619048,
+    "min": 19.823625,
+    "p50": 20.43925,
+    "p95": 21.719916
+  },
+  "image_decode_preprocess_nms_outside_timed_windows": true,
+  "image_path": "benchmarks/datasets/detection/bus.jpg",
+  "input_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "last_detection_count": 5,
+  "last_detection_numeric_fingerprint": 9498.732394576073,
+  "max_output_element_abs_diff": 0.0,
+  "measured_pairs": 21,
+  "model_path": "benchmarks/datasets/detection/yolov8n.onnx",
+  "output_shape": [
+    1,
+    84,
+    8400
+  ],
+  "profile": "release",
+  "session_and_graph_compile_excluded": true,
+  "warmup_pairs": 5,
+  "warning": "Single image repeated; no streaming/camera FPS. Pair order alternates and uses one shared ONNX CPU session; thermal/power state still matters.",
+  "schema_version": 1,
+  "recorded_date": "2026-12-11",
+  "source": "Maintainer Apple M4 Mac mini (Mac16,10 / 16 GB / macOS 27.2.1) local Release CLI output; 3 independent runs on 2026-12-11, archived run is the median by graph-minus-direct mean.",
+  "git_base_commit": "9e53d72ed1b424b33d27a094c38f38a8503002e7",
+  "model_sha256": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+  "image_git_blob_sha1": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+  "machine": {
+    "model": "Mac mini (Mac16,10)",
+    "cpu": "Apple M4",
+    "memory_gb": 16,
+    "macos_version": "27.2.1"
+  },
+  "repeatability": {
+    "runs": 3,
+    "graph_mean_ms": [
+      20.865,
+      20.716,
+      20.802
+    ],
+    "direct_mean_ms": [
+      19.005,
+      19.177,
+      19.688
+    ],
+    "graph_minus_direct_mean_ms": [
+      1.86,
+      1.539,
+      1.114
+    ],
+    "max_output_element_abs_diff": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "last_detection_count": [
+      5,
+      5,
+      5
+    ],
+    "note": "Run-to-run spread of the gap is ~0.75 ms (1.11-1.86 ms); a single run is not enough to claim a precise scheduler overhead. Numbers are sequential per-image measurements, not video FPS."
+  }
+}
