@@ -10,8 +10,13 @@ on:
 permissions:
   contents: read
 
+# Issue #84 观察：`push` 与 `pull_request` 会为同一个 ref 各触发一次 run，
+# 旧的 group 只含 `github.ref`，两次 run 会互相 `cancel`——实测导致 macOS runner 上的
+# `Test (macos-latest)` / `ONNX CPU inference (macOS ARM64)` 反复 QUEUED→CANCELLED，
+# 让 PR 永远等不到这两个 job 的结论。把 event 名并入 group 后，同一事件内的新提交仍会
+# 取消旧 run（保留原有的省资源语义），但 push 与 PR 互不干扰。
 concurrency:
-  group: rust-ci-${{ github.workflow }}-${{ github.ref }}
+  group: rust-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
