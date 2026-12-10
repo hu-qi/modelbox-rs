@@ -7,8 +7,11 @@
 2. Implement the pure Rust `eval-detection-map` CLI module with strict dataset
    validation (license, class mapping, image count, box geometry, confidence).
 3. Author a CC0-1.0 self-authored conformance fixture that deliberately exercises
-   perfect matches, wrong-class predictions, cross-image isolation, duplicate
-   detections, multiple ground-truth boxes and the exact-IoU-0.5 boundary.
+   perfect matches, wrong-class predictions, multiple ground-truth boxes, a
+   near-duplicate match on the second of two ground truths, a prediction in an
+   image with no ground-truth box of its class, and the exact-IoU-0.5 boundary.
+   Duplicate detections on one ground truth and cross-image isolation are
+   covered by the Rust and Python unit tests.
 4. Implement an independent, dependency-free Python reference evaluator and a
    comparator asserting Rust vs Python agreement within an explicit tolerance.
 5. Add Rust unit tests (hand-checkable expected AP values) and Python unit tests.

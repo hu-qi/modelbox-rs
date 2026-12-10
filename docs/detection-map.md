@@ -16,9 +16,12 @@ evaluation definition.
 - **Purpose:** it is a *hand-checkable conformance fixture* for the evaluator,
   not evidence about a trained model's accuracy. It contains six synthetic
   images (9 ground-truth boxes, 12 predictions) that deliberately exercise
-  perfect matches, confidence ordering, wrong-class predictions, duplicate
-  detections, multiple ground-truth boxes, cross-image isolation and an IoU of
-  exactly 0.50.
+  perfect matches, confidence ordering, wrong-class predictions, two ground
+  truths matched by an exact box and a near-duplicate box (IoU 0.98), a
+  prediction in an image with no ground-truth box of its class, multiple
+  ground-truth boxes and an IoU of exactly 0.50. Duplicate detections on one
+  ground truth and cross-image isolation are covered by the Rust and Python
+  unit tests rather than this fixture.
 - **Real-model use:** replace the fixture with a document that pairs a
   license-clear labeled subset with predictions from the pinned model and the
   same preprocessing settings (for example the `detect-yolov8` output boxes).
@@ -72,7 +75,11 @@ Validation also rejects duplicate image ids, a mismatched
 - No maxDets truncation is applied; every supplied prediction is evaluated.
 
 The evaluator also prints the micro-averaged precision/recall curve at IoU 0.50
-and a per-class `precision_recall_at_iou_50` curve.
+and a per-class `precision_recall_at_iou_50` curve. In the micro-averaged
+`overall_precision_recall_at_iou_50` curve, a prediction whose class has no
+ground truth can never match and therefore counts as a false positive, lowering
+overall precision; this differs from the per-class mAP, where classes without
+ground truth are excluded from the mean.
 
 ## Commands
 

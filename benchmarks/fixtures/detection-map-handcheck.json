@@ -9,7 +9,7 @@
   },
   "expected_image_count": 6,
   "classes": ["person", "bus"],
-  "notes": "Six synthetic images that exercise perfect matches, a false positive after a true positive, a wrong-class prediction, duplicate detections on one ground truth, cross-image isolation, multiple ground-truth boxes and an IoU of exactly 0.50. Coordinates are original-image xyxy pixels. This is a hand-verifiable unit case, not a trained-model accuracy claim.",
+  "notes": "Six synthetic images that exercise perfect matches, a false positive ranked after a true positive, a wrong-class prediction, two ground truths each matched (the second through a near-duplicate box at IoU 0.98), a prediction in an image with no ground-truth box of its class (counted as a false positive), multiple ground-truth boxes and an IoU of exactly 0.50. Duplicate detections on one ground truth and cross-image isolation are exercised by the Rust and Python unit tests, not this fixture. Coordinates are original-image xyxy pixels. This is a hand-verifiable unit case, not a trained-model accuracy claim.",
   "images": [
     {
       "id": 1,
@@ -63,7 +63,7 @@
         {"class_id": 0, "confidence": 0.99, "bbox": [0, 0, 100, 100]},
         {"class_id": 0, "confidence": 0.55, "bbox": [100, 101, 200, 201]}
       ],
-      "case": "one of two ground truths matched; recall caps at 0.5"
+      "case": "two ground truths each matched; the second through a near-duplicate box at IoU 0.98, so recall is 1.0"
     },
     {
       "id": 5,
@@ -90,7 +90,7 @@
         {"class_id": 1, "confidence": 0.65, "bbox": [102, 102, 298, 248]},
         {"class_id": 0, "confidence": 0.55, "bbox": [400, 50, 500, 150]}
       ],
-      "case": "low-IoU bus is a false positive, near-duplicate bus matches, person matches"
+      "case": "a low-IoU bus prediction is a false positive, the tighter bus box matches the single bus ground truth, and the person box matches exactly"
     }
   ]
 }
