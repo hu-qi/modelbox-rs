@@ -98,6 +98,11 @@
 
 - [x] **P2-01｜流式 API**：`Runtime::open_stream` 提供可持续 ingest 的 `StreamSession`——bounded ingress/egress（队列满即向上游回压）、会话分配的 frame ID（同一帧在所有终端端口一致）、显式 `finish`/`close`/`cancel` 生命周期与协作式取消。持续 ingest 端到端、取消/停止生命周期、ingress 与 egress 两级背压均有集成用例。**边界**：仍为单源静态 DAG，无窗口 join/多源；第三方 FlowUnit 阻塞在 `process` 内部不可强制终止，worker 隔离与池化属 P2-02；会话不承诺长期运行的资源回收。
 - [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
+  - **进展（Issue #3 / 2026-12-11）**：失败注入与压缩 soak 已落地 ——
+    `tests/stream_failure_injection.rs` 覆盖「下游断连」「消费者停止读取后 finish 不死锁」
+    「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
+    边界与指标写入 [streaming-limits.md](streaming-limits.md)（明确**不承诺**强制终止线程、未跑 24h soak）。
+    **仍缺**：Worker 池化/复用、真正的 24h soak、进程级隔离。因此本项不勾选。
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：**多输入/输出、动态 shape 与非 f32 dtype 已交付**（见下），设备 Provider 已提供**扩展点**（`OnnxExecutionProvider` trait + `CpuExecutionProvider`，见 `modelbox_core::onnx`），但只实现 CPU，故本项保持未勾选。
   - **已交付**（#59 / PR 待合）：端口按 ONNX 签名动态生成（单输入/单输出沿用历史名 `in`/`out`，多端口用图内名字），支持任意输入数与输出数；端口只声明 dtype，具体维度在运行时解析（符号 `N` 由实际输入决定，输出 shape 取 ORT 结果）；`int64` 张量为一等公民（新增 `DataType::TensorI64` / `TensorI64` / `Value::TensorI64`），f32 与 int64 之外在**加载期**明确报错而不是静默转换。
   - 真实模型测试：`examples/multi_io/{add2,split2,argmax_i64}.onnx`（由 `examples/multi_io/gen_models.py` 生成，IR 9 / opset 17），
