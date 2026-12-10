@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build stable C ABI
+      - name: Build experimental C ABI (v0.1)
         run: cargo build --release -p modelbox-ffi
       - name: Audit license
         run: python3 scripts/audit_license.py
@@ -36,6 +36,7 @@ jobs:
             echo "no artifacts produced" >&2
             exit 1
           fi
+          cp include/modelbox_ffi.h dist/
       - uses: actions/upload-artifact@v4
         with:
           name: modelbox-ffi-${{ matrix.os }}

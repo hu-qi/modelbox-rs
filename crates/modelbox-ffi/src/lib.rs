@@ -1,4 +1,4 @@
-//! ModelBox stable C ABI.
+//! ModelBox C ABI (experimental v0.1).
 //!
 //! Exposes the Rust runtime graph executor behind a small, versioned C surface.
 //! All strings crossing the boundary are UTF-8. Ownership is explicit: strings
@@ -28,11 +28,14 @@ fn clear_last_error() {
     LAST_ERROR.with(|slot| *slot.borrow_mut() = None);
 }
 
-unsafe fn c_str_to_string(ptr: *const c_char) -> Option<String> {
+unsafe fn c_str_to_string(ptr: *const c_char, field: &str) -> Result<String, String> {
     if ptr.is_null() {
-        return None;
+        return Err(format!("{field} is null"));
     }
-    Some(CStr::from_ptr(ptr).to_string_lossy().into_owned())
+    CStr::from_ptr(ptr)
+        .to_str()
+        .map(str::to_owned)
+        .map_err(|error| format!("{field} is not valid UTF-8: {error}"))
 }
 
 fn into_c_string(value: String) -> *mut c_char {
@@ -53,8 +56,10 @@ pub extern "C" fn modelbox_version() -> *const c_char {
 /// * `input_json` - serialized JSON array of `Value` items.
 ///
 /// Returns a heap-allocated JSON string describing the `RunResult` on success,
-/// or a null pointer on failure (query [`modelbox_last_error`]). The caller owns
-/// the returned string and must release it with [`modelbox_free_string`].
+/// or a null pointer on failure (query [`modelbox_last_error`]). Invalid UTF-8
+/// in either input is rejected (fail-closed) rather than silently replaced. The
+/// caller owns the returned string and must release it with
+/// [`modelbox_free_string`].
 #[no_mangle]
 pub extern "C" fn modelbox_run(
     graph_json: *const c_char,
@@ -62,17 +67,17 @@ pub extern "C" fn modelbox_run(
 ) -> *mut c_char {
     clear_last_error();
 
-    let graph_text = match unsafe { c_str_to_string(graph_json) } {
-        Some(text) => text,
-        None => {
-            set_last_error("graph_json is null".to_string());
+    let graph_text = match unsafe { c_str_to_string(graph_json, "graph_json") } {
+        Ok(text) => text,
+        Err(message) => {
+            set_last_error(message);
             return std::ptr::null_mut();
         }
     };
-    let input_text = match unsafe { c_str_to_string(input_json) } {
-        Some(text) => text,
-        None => {
-            set_last_error("input_json is null".to_string());
+    let input_text = match unsafe { c_str_to_string(input_json, "input_json") } {
+        Ok(text) => text,
+        Err(message) => {
+            set_last_error(message);
             return std::ptr::null_mut();
         }
     };

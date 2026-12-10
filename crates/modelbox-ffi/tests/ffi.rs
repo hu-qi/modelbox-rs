@@ -60,3 +60,40 @@ fn reports_error_for_null_input() {
     let error = unsafe { CStr::from_ptr(modelbox_last_error()) };
     assert!(error.to_str().unwrap().contains("input_json is null"));
 }
+
+#[test]
+fn rejects_invalid_utf8_input() {
+    let graph = CString::new(HELLO_GRAPH).unwrap();
+    let input = CString::new(vec![0xff, 0xfe]).unwrap();
+
+    let payload = modelbox_run(graph.as_ptr(), input.as_ptr());
+    assert!(payload.is_null(), "invalid UTF-8 must fail closed");
+
+    let error = unsafe { CStr::from_ptr(modelbox_last_error()) };
+    assert!(error
+        .to_str()
+        .unwrap()
+        .contains("input_json is not valid UTF-8"));
+}
+
+const HEADER: &str = include_str!("../../../include/modelbox_ffi.h");
+
+#[test]
+fn c_header_matches_exported_surface() {
+    let version = unsafe { CStr::from_ptr(modelbox_version()) }
+        .to_str()
+        .unwrap();
+    assert!(
+        HEADER.contains(&format!("#define MODELBOX_FFI_VERSION \"{version}\"")),
+        "header version macro must match modelbox_version()"
+    );
+    assert!(HEADER.contains("#define MODELBOX_FFI_ABI_VERSION \"0.1\""));
+    for symbol in [
+        "modelbox_version",
+        "modelbox_run",
+        "modelbox_free_string",
+        "modelbox_last_error",
+    ] {
+        assert!(HEADER.contains(symbol), "header must declare {symbol}");
+    }
+}
