@@ -23,12 +23,30 @@ _lib: Optional[ctypes.CDLL] = None
 def _target_triples() -> List[str]:
     system = platform.system()
     machine = platform.machine().lower()
-    if system == "Linux" and machine in ("x86_64", "amd64"):
-        return ["x86_64-unknown-linux-gnu"]
-    if system == "Darwin" and machine in ("arm64", "aarch64"):
-        return ["aarch64-apple-darwin"]
-    if system == "Windows" and machine in ("x86_64", "amd64"):
-        return ["x86_64-pc-windows-msvc"]
+    if system == "Linux":
+        if machine in ("x86_64", "amd64"):
+            return [
+                "x86_64-unknown-linux-gnu",
+                "x86_64-unknown-linux-musl",
+            ]
+        if machine in ("aarch64", "arm64"):
+            return [
+                "aarch64-unknown-linux-gnu",
+                "aarch64-unknown-linux-musl",
+            ]
+    if system == "Darwin":
+        if machine in ("arm64", "aarch64"):
+            return ["aarch64-apple-darwin"]
+        if machine in ("x86_64", "amd64"):
+            return ["x86_64-apple-darwin"]
+    if system == "Windows":
+        if machine in ("x86_64", "amd64"):
+            return [
+                "x86_64-pc-windows-msvc",
+                "x86_64-pc-windows-gnu",
+            ]
+        if machine in ("arm64", "aarch64"):
+            return ["aarch64-pc-windows-msvc"]
     return []
 
 
@@ -48,16 +66,20 @@ def _candidate_dirs() -> List[str]:
 
 def _load_library() -> ctypes.CDLL:
     lib_name = _LIB_NAMES.get(platform.system(), "libmodelbox_ffi.so")
-    candidates = []
     env_lib = os.environ.get(_ENV_LIB)
     if env_lib:
-        candidates.append(env_lib)
-    candidates.extend(
-        os.path.join(directory, lib_name) for directory in _candidate_dirs()
-    )
+        if os.path.isfile(env_lib):
+            return ctypes.CDLL(env_lib)
+        raise OSError(
+            f"{_ENV_LIB}={env_lib!r} is not an existing file; "
+            f"point it at the built {lib_name} or unset it"
+        )
 
+    candidates = [
+        os.path.join(directory, lib_name) for directory in _candidate_dirs()
+    ]
     for path in candidates:
-        if os.path.exists(path):
+        if os.path.isfile(path):
             return ctypes.CDLL(path)
 
     raise OSError(

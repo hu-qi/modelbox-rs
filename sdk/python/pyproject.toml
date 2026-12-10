@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modelbox-rs"
+version = "0.1.0"
+description = "Python ctypes SDK for the ModelBox Rust runtime C ABI (experimental v0.1)"
+requires-python = ">=3.8"
+license = { text = "Apache-2.0" }
+authors = [{ name = "ModelBox Rust Contributors" }]
+keywords = ["modelbox", "inference", "graph", "ffi"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+Repository = "https://github.com/hu-qi/modelbox-rs"
+
+[tool.setuptools]
+packages = ["modelbox_rs"]
