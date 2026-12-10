@@ -157,3 +157,38 @@ is rejected by the remote. Wiring it requires a maintainer push or a token with
   pip wheel). Both versions are recorded in the records; a non-identical raw
   tensor SHA is expected and reported rather than hidden.
 - No labelled-detection mAP claim is made or implied.
+
+## Same-machine measurement (2026-12-11, Apple M4 Mac mini)
+
+First end-to-end numeric report produced on the maintainer's Apple Silicon Mac mini
+(macOS 27.2.1, onnxruntime 1.32.0 / OpenCV 5.1.0 for the reference side):
+
+```
+reference:  python3 scripts/reference_yolov8n.py --model .../yolov8n.onnx --image .../bus.jpg --dump-dir ref-dump
+rust:       cargo run --release -p modelbox-cli --features onnx -- detect-yolov8 .../yolov8n.onnx .../bus.jpg --trace-dir rust-trace
+compare:    python3 scripts/compare_yolov8n_reference.py --reference ref.json --trace rust-trace/trace.json               --reference-dump ref-dump --trace-dump rust-trace
+```
+
+Result: **2 of 3 axes still fail** — `input_tensor.max_abs = 0.3255` (tolerance 0.02) and
+`raw_output.tensor_max_abs = 84.05`. Detection count matches (5/5).
+
+Distribution of the input-tensor difference: p50 0.0039, p90 0.0353, p99 0.1020, max 0.3255;
+**17% of pixels exceed the 0.02 tolerance**. Neighbourhood inspection at the worst pixel shows the two
+tensors are offset by roughly **half a pixel**, i.e. the Rust resize (`image` crate `Triangle`) samples on a
+different grid than OpenCV `INTER_LINEAR`. That is a structural difference, not an antialiasing-family
+rounding effect — so the tolerance in the table above is **not** met on real hardware.
+
+Consequences and honest status:
+
+- **P1-01 stays open.** The correct fix is to align the Rust resize sampling to OpenCV's half-pixel centre
+  convention (or implement an explicit INTER_LINEAR-equivalent), then re-run this comparator.
+- Do **not** relax `input_pixel_max_abs` to make the report green.
+- One comparator bug was fixed in this round: threshold equality used `==`, so the f32 value
+  `0.44999998807907104` never equalled the f64 `0.45` and produced a false `postprocess.iou_threshold`
+  failure. It now uses `math.isclose(rel_tol=1e-6)`; genuinely different thresholds (e.g. 0.45 vs 0.5)
+  still fail.
+- Raw `output` differences are downstream of the input-axis gap; they cannot be evaluated until the
+  input axis passes.
+
+Recorded artefacts: `benchmarks/references/2026-12-11-macos-arm64-yolov8n-reference-vs-rust.json`
+(comparator output) and `...-summary.json` (host, commands, distribution, finding).

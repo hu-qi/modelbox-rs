@@ -1,0 +1,53 @@
+{
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/53",
+    "purpose": "P1-01 first same-machine numeric report: independent Python/ONNX Runtime reference vs Rust pipeline",
+    "host": {
+      "os": "macOS",
+      "macos_version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "reference": {
+      "runtime": "onnxruntime 1.32.0",
+      "numpy": "2.5.5",
+      "opencv": "5.1.0",
+      "resize": "cv2.INTER_LINEAR",
+      "command": "python3 scripts/reference_yolov8n.py --model .../yolov8n.onnx --image .../bus.jpg --out ref.json --dump-dir ref-dump"
+    },
+    "rust": {
+      "command": "cargo run --release -p modelbox-cli --features onnx -- detect-yolov8 .../yolov8n.onnx .../bus.jpg --trace-dir rust-trace",
+      "resize": "image::imageops::resize(FilterType::Triangle)"
+    },
+    "comparator": "python3 scripts/compare_yolov8n_reference.py --reference ref.json --trace rust-trace/trace.json --reference-dump ref-dump --trace-dump rust-trace"
+  },
+  "result": {
+    "passed": false,
+    "failed_axis_count": 2,
+    "failed": [
+      "input_tensor.max_abs",
+      "raw_output.tensor_max_abs"
+    ],
+    "detection_count": 5,
+    "detection_count_matches": true,
+    "input_tensor_max_abs": 0.3254902046173811,
+    "raw_output_tensor_max_abs": 84.05484008789062,
+    "tolerance_input_pixel_max_abs": 0.02,
+    "distribution": {
+      "p50": 0.003922,
+      "p90": 0.035294,
+      "p99": 0.101961,
+      "p99.9": 0.172549,
+      "p100": 0.32549,
+      "share_of_pixels_over_tolerance": 0.17049,
+      "note": "17% of the 640x640x3 tensor exceeds the documented 0.02 tolerance; the gap is structural, not an antialiasing rounding artifact."
+    }
+  },
+  "finding": "The documented tolerance (input pixel max abs 0.02, ~5 u8 levels) does NOT hold on this machine: measured max 0.3255 (83 u8 levels) with 17% of pixels above tolerance. Neighbourhood inspection at the worst pixel shows the two tensors are spatially offset by roughly half a pixel, i.e. the Rust resize (image crate Triangle) samples on a different grid than OpenCV INTER_LINEAR, so high-contrast edges differ far more than an antialiasing-family difference would explain. Raw output differs as a consequence (max abs 84.05). Detection count still matches (5).",
+  "next_steps": [
+    "Align Rust resize sampling to OpenCV's half-pixel centre convention (or use an explicit INTER_LINEAR-equivalent implementation) and re-run this comparator.",
+    "Only after the input axis passes may the raw-output axis be evaluated; do not relax the 0.02 tolerance to make the report green.",
+    "Comparator bug fixed in the same round: threshold equality now uses math.isclose(rel_tol=1e-6) so f32 0.44999998807907104 vs f64 0.45 no longer reports a false failure (real threshold differences still fail)."
+  ]
+}

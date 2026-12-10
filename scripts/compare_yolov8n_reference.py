@@ -256,8 +256,15 @@ def provenance_checks(reference, other, model, image):
     for key in ("confidence_threshold", "iou_threshold"):
         reference_value = (reference.get("postprocess") or {}).get(key)
         other_value = (other.get("postprocess") or {}).get(key)
-        results.append(check("postprocess.%s" % key, other_value, reference_value,
-                             other_value == reference_value))
+        # Rust 侧阈值是 f32（0.45 会被写成 0.44999998807907104），参考实现是 f64。
+        # 这里按「浮点表示相等」比较（rel_tol=1e-6），**不是**放宽检测阈值：
+        # 任何真正的阈值差异（例如 0.45 vs 0.5）仍然会失败。
+        same = (
+            other_value is not None
+            and reference_value is not None
+            and math.isclose(float(other_value), float(reference_value), rel_tol=1e-6, abs_tol=0.0)
+        )
+        results.append(check("postprocess.%s" % key, other_value, reference_value, same))
     return results
 
 

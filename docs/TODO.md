@@ -136,7 +136,15 @@
   - 使用独立的 Python/Ultralytics 或参考工具链，分别固定**原始 ONNX logits/boxes**和**post-NMS class/score/原图 xyxy**；清楚说明若双方共用 ORT，它只是独立前后处理实现，**不是独立 ONNX 内核算子 oracle**。
   - 鉴于当前 Rust `image::FilterType::Triangle` 与 OpenCV `INTER_LINEAR` 可能存在差异，需要做像素级输入误差与 box/score 容差分析，不能默认逐元素相等。
   - **验收**：源码、版本、许可证、模型/图像 SHA、环境和阈值可追踪；对 score、box、class 的数值差异有自动化报告；无隐式放宽阈值。
-  - 进行中（PR）：独立 Python/ONNX Runtime 参考管线、f32 原始张量 trace、对比脚本与 CI 同机对照已实现；首次同机 Rust trace 数值报告待 CI 运行（见 `docs/yolov8n-reference-comparison.md`），因此暂不勾选。
+  - 进行中（PR）：独立 Python/ONNX Runtime 参考管线、f32 原始张量 trace、对比脚本与 CI 同机对照已实现。
+  - **首次同机数值报告已产出（2026-12-11，Apple M4 Mac mini）**：3 个轴里 **2 个仍失败** ——
+    `input_tensor.max_abs = 0.3255`（容差 0.02，**17% 像素超差**）、`raw_output.tensor_max_abs = 84.05`；
+    检出数一致（5/5）。逐像素分析显示两张张量存在约**半像素位移**：Rust `image` 的 `Triangle` 与
+    OpenCV `INTER_LINEAR` 采样格点不同，属**结构性差异**，不是抗锯齿族的舍入误差。
+    → 正确修法是对齐半像素中心约定后重跑，**不得**放宽 0.02 容差来「变绿」；因此本项**保持未勾选**。
+    同时修掉对比脚本一处误报：阈值比较由 `==` 改为 `math.isclose(rel_tol=1e-6)`
+    （f32 `0.44999998807907104` vs f64 `0.45` 曾误判失败；真正不同的阈值仍会失败）。
+    归档：`benchmarks/references/2026-12-11-macos-arm64-yolov8n-reference-vs-rust{,-summary}.json`。
 
 - [x] **P1-02｜带标注的数据集与 mAP**
   - 选择许可和再分发范围清楚的标注子集；校验下载 SHA、类别映射、图像数、标注格式。
