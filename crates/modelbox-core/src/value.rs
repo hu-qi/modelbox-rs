@@ -12,6 +12,8 @@ pub enum DataType {
     Bytes,
     CpuBuffer,
     TensorF32,
+    /// int64 tensor (ONNX `tensor(int64)`): indices/labels/argmax results.
+    TensorI64,
 }
 
 /// Owned values avoid exposing borrowed buffers across worker lifetimes.
@@ -25,6 +27,7 @@ pub enum Value {
     Bytes(Vec<u8>),
     CpuBuffer(CpuBuffer),
     TensorF32(TensorF32),
+    TensorI64(TensorI64),
 }
 
 impl Value {
@@ -36,6 +39,7 @@ impl Value {
             Self::Bytes(_) => DataType::Bytes,
             Self::CpuBuffer(_) => DataType::CpuBuffer,
             Self::TensorF32(_) => DataType::TensorF32,
+            Self::TensorI64(_) => DataType::TensorI64,
         }
     }
 }
@@ -102,6 +106,66 @@ impl TensorF32 {
     }
 
     pub fn data(&self) -> &[f32] {
+        &self.data
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "TensorI64Repr", into = "TensorI64Repr")]
+pub struct TensorI64 {
+    shape: Vec<usize>,
+    data: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TensorI64Repr {
+    shape: Vec<usize>,
+    data: Vec<i64>,
+}
+
+impl TryFrom<TensorI64Repr> for TensorI64 {
+    type Error = String;
+
+    fn try_from(raw: TensorI64Repr) -> std::result::Result<Self, Self::Error> {
+        Self::new(raw.shape, raw.data).map_err(|error| error.to_string())
+    }
+}
+
+impl From<TensorI64> for TensorI64Repr {
+    fn from(value: TensorI64) -> Self {
+        Self {
+            shape: value.shape,
+            data: value.data,
+        }
+    }
+}
+
+impl TensorI64 {
+    /// Owned contiguous row-major i64 tensor on CPU (zero-dim shape = scalar).
+    pub fn new(shape: Vec<usize>, data: Vec<i64>) -> crate::Result<Self> {
+        if shape.len() > 8 || shape.contains(&0) {
+            return Err(crate::FlowError::Execution(
+                "invalid tensor rank or dimension".to_owned(),
+            ));
+        }
+        let count = shape
+            .iter()
+            .try_fold(1usize, |a, &b| a.checked_mul(b))
+            .ok_or_else(|| crate::FlowError::Execution("tensor size overflow".to_owned()))?;
+        if count > 8_388_608 || count != data.len() {
+            return Err(crate::FlowError::Execution(format!(
+                "tensor requires {count} values; got {}",
+                data.len()
+            )));
+        }
+        Ok(Self { shape, data })
+    }
+
+    pub fn shape(&self) -> &[usize] {
+        &self.shape
+    }
+
+    pub fn data(&self) -> &[i64] {
         &self.data
     }
 }

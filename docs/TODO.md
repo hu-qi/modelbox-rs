@@ -92,7 +92,11 @@
 
 - [x] **P2-01｜流式 API**：`Runtime::open_stream` 提供可持续 ingest 的 `StreamSession`——bounded ingress/egress（队列满即向上游回压）、会话分配的 frame ID（同一帧在所有终端端口一致）、显式 `finish`/`close`/`cancel` 生命周期与协作式取消。持续 ingest 端到端、取消/停止生命周期、ingress 与 egress 两级背压均有集成用例。**边界**：仍为单源静态 DAG，无窗口 join/多源；第三方 FlowUnit 阻塞在 `process` 内部不可强制终止，worker 隔离与池化属 P2-02；会话不承诺长期运行的资源回收。
 - [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
-- [ ] **P2-03｜ONNX FlowUnit 能力边界**：当前仅**一进一出、f32**；待扩展多输入/输出、动态 shape、其他 dtype、设备 Provider，所有扩展必须有模型和跨平台测试。不要先声称支持 SSD/Segmentation 等多输出模型。
+- [ ] **P2-03｜ONNX FlowUnit 能力边界**：**多输入/输出、动态 shape 与非 f32 dtype 已交付**（见下），仍缺**设备 Provider 抽象**，故本项保持未勾选。
+  - **已交付**（#59 / PR 待合）：端口按 ONNX 签名动态生成（单输入/单输出沿用历史名 `in`/`out`，多端口用图内名字），支持任意输入数与输出数；端口只声明 dtype，具体维度在运行时解析（符号 `N` 由实际输入决定，输出 shape 取 ORT 结果）；`int64` 张量为一等公民（新增 `DataType::TensorI64` / `TensorI64` / `Value::TensorI64`），f32 与 int64 之外在**加载期**明确报错而不是静默转换。
+  - 真实模型测试：`examples/multi_io/{add2,split2,argmax_i64}.onnx`（由 `examples/multi_io/gen_models.py` 生成，IR 9 / opset 17），
+    用例见 `crates/modelbox-core/tests/onnx_multi_io.rs`（多输入、多输出、动态长度、int64 输出、arity/dtype 错配拒绝）。
+  - **仍未声称**：SSD/Segmentation 等多输出模型的语义支持、f16/bf16/uint8 等其余 dtype、GPU/NPU 等设备 Provider。
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
   - **已交付**（#60）：`run-memory` 提供分配/释放/重分配次数、活动字节、RSS 与 Linux 峰值 RSS，配合 `scripts/profile_memory.py` 做可复现采样与基线对比，见 [memory-profiling.md](memory-profiling.md)；时序维度见 [runtime-telemetry.md](runtime-telemetry.md)。**仍缺**：独立的输出缓存策略（池化/复用）与统一错误上下文的结构化扩展——本项保持未勾选。
 - [x] **P2-05｜版本/兼容**：原生 Graph JSON Schema `0.1`、legacy DOT/TOML 只读子集 `0.1`、FlowUnit Rust API `0.1` 的版本与稳定级别已在 [versioning.md](versioning.md) 文档化，并通过 `modelbox compatibility --json` 机读输出与 `tests/compatibility.rs` 校验；C ABI 仅为 v0.5 规划（`c_abi_version = null`），**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力（`cpp_abi_binary_compatible = false`）。

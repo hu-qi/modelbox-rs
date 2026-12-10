@@ -34,6 +34,6 @@ pub use runtime::{
     ProfiledRun, RunResult, Runtime, TraceEvent, TracedRun, TransportProfiledRun,
 };
 pub use stream::{FrameId, StreamFrame, StreamOptions, StreamSession, StreamSummary};
-pub use value::{DataType, TensorF32, Value};
+pub use value::{DataType, TensorF32, TensorI64, Value};
 
 pub type Result<T> = std::result::Result<T, FlowError>;
