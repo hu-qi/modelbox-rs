@@ -14,6 +14,9 @@ mod runtime;
 mod stream;
 mod value;
 
+#[cfg(feature = "otel")]
+pub mod otel;
+
 #[cfg(feature = "onnx")]
 mod onnx_cpu;
 #[cfg(feature = "onnx")]
