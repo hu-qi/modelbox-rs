@@ -30,9 +30,10 @@ and `tests/stream_failure_injection.rs::consumer_stops_reading_then_finish_still
 cannot be interrupted from another thread; `cancel` returns only after that call
 returns. `tests/stream_failure_injection.rs::blocked_unit_delays_cancel_but_returns_within_bound`
 pins this semantics (cancel waits at least the blocking duration, but is bounded by the
-unit returning). Worker isolation / forced termination is **not** implemented — it is
-tracked as P2-02 in `docs/TODO.md` and would require processes or OS-level signals,
-which this crate deliberately does not promise.
+unit returning). Worker isolation / forced termination is **not** implemented — it would
+require processes or OS-level signals, which this crate deliberately does not promise.
+The opt-in worker pool (`docs/worker-pool.md`) reuses threads across finite-batch runs
+but does **not** change these streaming or preemption semantics.
 
 ## Error propagation
 
@@ -64,7 +65,9 @@ than implied.
 ## Out of scope (no promise)
 
 - Forced thread termination of a blocked FlowUnit.
-- Worker pooling / CPU compute pool (P2-02).
+- Forced preemption of a blocked FlowUnit by worker pooling. Pooling removes per-run
+  thread spawn overhead for finite batches (`docs/worker-pool.md`) but cannot interrupt a
+  `process()` call already running on a pool thread.
 - Windowed joins, multi-source graphs, dynamic reconfiguration while streaming.
 - Long-running resource reclamation guarantees beyond `finish`/`cancel`.
 
@@ -100,8 +103,9 @@ P2-02:
 - repeated `finish` is idempotent (same summary, no double counting);
 - `cancel` after `finish` may report an error but must not panic or block.
 
-Still out of scope: worker pooling/reuse, a 24 h soak, and process-level isolation of a FlowUnit that blocks
-inside `process()`.
+Worker thread reuse for finite-batch `run_many` is now available as an opt-in path
+(`docs/worker-pool.md`); it does not cover streaming sessions, a 24 h soak, or process-level
+isolation/preemption of a FlowUnit that blocks inside `process()`.
 
 ### 15-minute soak (2026-12-11)
 

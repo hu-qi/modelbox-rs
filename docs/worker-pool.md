@@ -1,65 +1,153 @@
-# Worker 池化：先量化，再决定（Issue #101）
+# Worker pool (opt-in)
 
-本文是 P2-02b 的**设计文档与决策记录**。结论先行：**当前不实现池化**，因为实测出来的
-上限不值得这份复杂度；文档给出了重新开启的门槛。若未来某条工作负载越过门槛，第 4 节就是实现方案。
+Status: opt-in API, Issue #101 (P2-02b). The default `Runtime::run` /
+`Runtime::run_plan` path is unchanged and remains the rollback baseline.
 
-## 1. 现在的线程模型（三条路径）
+## What it is
 
-| 路径 | worker 线程 | 生命周期 |
-|---|---|---|
-| `run_plan`（`run` / `run_many` / `run-profile` / `run-trace` …） | 每个节点 1 个 | **每次调用** spawn + join |
-| `run_single_frame`（opt-in） | 无 | 调用线程内顺序执行 |
-| `open_stream` / `StreamSession` | 每个节点 1 个 | **整个会话**存活，帧走通道 |
+`Runtime::with_worker_pool(capacity)` creates a runtime backed by a fixed-size
+pool of OS threads. `Runtime::run_plan_pooled` / `Runtime::run_many_pooled`
+reuse those threads across runs instead of spawning one thread per node per run.
 
-也就是说：流式路径本来就已经是「会话级复用」，真正每次重建线程的只有**逐次调用**的 `run_plan`。
+```rust
+use modelbox_core::{Runtime, Value};
 
-## 2. 池化能省多少（实测）
+let mut runtime = Runtime::with_worker_pool(4);
+// register custom units through runtime.registry_mut() if needed
+let result = runtime.run_many_pooled(&spec, values)?;
+```
 
-`crates/modelbox-core/examples/pool_decision.rs` 在同一编译计划上对照
-`run_plan` 与 `run_single_frame`，图的节点数为 3 / 7 / 15（线性空算子链），
-101 轮测量 + 10 轮预热，本机连跑 3 次：
+The pool is created once (at runtime construction) and joined when the runtime is
+dropped. It is **not** a feature flag and does not alter any existing entry point:
 
-| 节点数 | `run_plan` p50 | `run_single_frame` p50 | 差值（= 池化上限） | 每节点 |
-|---|---|---|---|---|
-| 3 | 0.022–0.039 ms | 0.0015–0.0020 ms | 0.020–0.037 ms | ~9.6 µs |
-| 7 | 0.041–0.087 ms | 0.0019–0.0024 ms | 0.039–0.084 ms | ~8.8 µs |
-| 15 | 0.144–0.151 ms | 0.0031–0.0033 ms | 0.141–0.148 ms | ~9.7 µs |
+| Entry point | Executor |
+|---|---|
+| `run`, `run_many`, `run_plan` | default scoped thread pipeline (unchanged) |
+| `run_single` / `run_single_frame` | calling thread (unchanged, Issue #51) |
+| `run_many_pooled`, `run_plan_pooled` | opt-in worker pool |
 
-**每次运行每节点约 9–10 µs**，在 3/7/15 节点上高度一致 → 这就是线程 spawn/join + 通道创建的
-纯开销，也是池化能拿回的全部。归档：
-`benchmarks/baselines/2026-12-11-macos-arm64-pool-decision.json`。
+A runtime built with `Runtime::new` / `Runtime::default` has no pool, so the
+pooled entry points transparently fall back to the default scoped path.
 
-## 3. 决策：不实现（附重新开启的门槛）
+## Thread model
 
-| 工作负载 | 池化收益 | 判断 |
-|---|---|---|
-| 模型推理（YOLOv8n 帧 ≈ 30 ms） | 15 节点图省 ~0.15 ms → **0.5%** | 不值得 |
-| 高频单帧调用（请求/响应） | `run_single_frame` 已经把 spawn 降到 0（0.002 ms） | 已有答案 |
-| 流式 | 会话级已复用线程 | 已有答案 |
-| **某图 + 某调用频率下 spawn ≥ 帧时间的 10%** | 值得 | **重新开启** |
+- `capacity` fixed worker threads are spawned once and reused.
+- Each run still builds its **own** run-scoped context: terminal captures,
+  cancellation flag, first-error slot, and one bounded channel per graph edge.
+  The pool only reuses threads; no mutable run state crosses runs.
+- A run submits one task per node. The task runs exactly the same `Worker`
+  struct used by the default path (`dispatch`, type checks, terminal capture,
+  ownership rules, profiling hooks).
+- **Fallback rule:** if `capacity < graph node count`, the pooled entry point
+  calls the default `run_plan` instead. With fewer threads than runnable nodes a
+  bounded edge channel can otherwise starve the downstream node (all threads
+  blocked on send to a node whose task has no free thread), which is a
+  deadlock. Falling back is safer than blocking on pool slots.
 
-换算成可判定的说法：若 `节点数 × 10 µs / 单次总耗时 > 0.1`，池化就有意义。
-例如 15 节点、单次总耗时 < 1.5 ms 的工作负载会满足该条件。
+## Concurrency (one pooled run at a time)
 
-另外还有一个**反向**证据：`run_single_frame` 在 3 节点上比 `run_plan` 快 10–20 倍，
-说明对「单帧请求」这种最常见的高频场景，正确的优化不是池化，而是**减少线程**。
+The pool's two bounds — `capacity` threads and a `capacity`-slot task channel —
+are sized for **a single run**, so a pooled runtime executes **one run at a
+time**. A second `run_plan_pooled` / `run_many_pooled` call on the same runtime
+while a pooled run is in flight returns `FlowError::Execution`
+(`worker pool runtime is already running a pooled run`) immediately; it does not
+queue and does not wait.
 
-## 4. 若要实现（设计约束）
+This is a contract, not an incidental limitation. `Runtime` is `Sync` and the
+pooled entry points take `&self`, so the type system permits concurrent calls
+while the queue sizing above does not. Two interleaved runs enqueue more tasks
+than the channel holds and occupy more waiters than there are threads: a node
+blocked in `receive` keeps its thread while its own upstream task is still
+queued with no free worker left to run it, and every pool thread ends up blocked.
+That is a hard deadlock, so refusing the second run is the safe outcome; failing
+fast also keeps a caller's mistake from becoming an unbounded hang.
 
-1. **默认不变**：新路径必须 opt-in（显式 API 或 feature），`run_plan` 行为与性能不回退。
-2. **线程模型**：每节点常驻 worker，运行期通过有界队列投递 `(run_id, inputs)`，回收 `outputs`；
-   主线程负责拓扑顺序的推进与终端捕获。
-3. **语义等价**：类型检查、端口映射、终端捕获顺序、`NodeExecution` 错误包装、取消行为
-   必须与线程管线逐项一致，并有「同输入逐元素相同」的对照测试。
-4. **背压**：入/出口队列必须有界；不得因为池化而无限缓冲。
-5. **取消与错误**：任一节点失败要在有限时间内收敛，不等待全部池线程；
-   取消不得留下 detached thread。
-6. **回收**：`Runtime` drop 时必须 join 所有池线程；提供 `shutdown()` 便于测试。
-7. **验收**：同机 Release A/B（3 次运行取中位 + 跨运行波动）+ 等价性测试 + `docs/streaming-limits.md`
-   更新「池化解决了什么、没解决什么（仍不可抢占 `process()` 内阻塞）」。
+- Use **one runtime per thread** for parallel workloads (`Runtime::with_worker_pool`
+  is cheap relative to a run for finite batches).
+- The default `run` / `run_many` / `run_plan` paths are unaffected: they do not
+  touch the pool and stay freely concurrent.
+- Reentrancy is refused on the same terms: a `FlowUnit` that calls back into a
+  pooled run on its own runtime from `process()` gets the same error instead of
+  deadlocking.
+- The slot is released on drop, so a failed or panicking run does not leave the
+  pool claimed.
 
-## 5. 明确不承诺
+## Queues and backpressure
 
-- 不承诺强制终止第三方 FlowUnit；
-- 不做跨进程隔离；
-- 不用池化去「优化」模型延迟——那部分与线程模型无关。
+Pooling does not add a new unbounded buffer.
+
+- Per-edge channels stay bounded by the compiled plan's `queue_capacity`.
+- The pool task channel is bounded by `capacity`. Because only one run drives the
+  pool at a time (see above), a run enqueues at most `node_count <= capacity`
+  tasks, so enqueueing cannot exceed the bound. This argument does **not** extend
+  to overlapping runs — that is exactly why overlapping runs are refused.
+- Per-run completion signalling uses a bounded slot per node, so there is no
+  unbounded result buffering.
+
+Because the per-edge semantics are the same, a slow downstream still propagates
+backpressure to upstream workers exactly as in the default path.
+
+## Cancellation and failure convergence
+
+The pooled path reuses the default path's `FirstError` + `cancelled` semantics:
+
+- The first `Err` (or an output type/length mismatch) is recorded and sets the
+  shared cancellation flag.
+- Other workers observe cancellation between receives/sends; the receive and
+  send loops poll in 20 ms slices, so the run converges in bounded time once
+  cooperative workers return.
+- A panic inside a node is caught per task and surfaced as a `FlowError`
+  (`execution error: worker thread panicked`), matching the default path's join
+  error handling. The pool thread survives and keeps serving.
+- A run waits for its own node tasks to finish before returning. That wait is
+  bounded by the cooperative checks above, not by the pool lifetime.
+
+**Not promised:** preempting a third-party `FlowUnit` that blocks indefinitely
+inside `process()` / `process_owned()`. Such a unit is not interruptible from
+another thread; cancellation only takes effect after it returns. This is the
+same limitation as the streaming and default paths. See
+[`streaming-limits.md`](streaming-limits.md).
+
+## Reclamation
+
+`Drop for Runtime` closes the pool task channel and joins every pool thread.
+No detached worker thread survives the runtime. Start/stop cycles, repeated
+runs, and drop reclamation are covered by
+`crates/modelbox-core/tests/worker_pool.rs`.
+
+`modelbox_core::worker_pool_live_threads()` exposes the process-wide live pool
+thread count as a diagnostic; it returns to its previous value after drop.
+
+## Additivity (what it can and cannot solve)
+
+What pooling removes: the per-run cost of spawning one OS thread per node and
+joining them, for finite-batch `run_many` workloads that reuse a runtime. An
+empty-operator identity graph on the YOLOv8 transport input (`1x3x640x640` f32)
+shows the same-environment Release A/B in
+`benchmarks/baselines/2026-12-11-linux-aarch64-worker-pool-ab.json` (A =
+`run_plan`, B = `run_plan_pooled`, three runs, median of each):
+
+- A p50 ≈ 0.099–0.130 ms/run, B p50 ≈ 0.024–0.025 ms/run;
+- paired median delta ≈ 0.072–0.097 ms/run; median speedup ≈ 4.0–5.2x.
+
+Those numbers measure per-run worker/channel/capture overhead only. They are not
+model latency and do not scale with model compute.
+
+What pooling does **not** solve:
+
+- It does not make per-node work additive by itself: a DAG's critical path is
+  still bounded by its slowest serialized node and by edge backpressure.
+- It does not preempt a blocked `FlowUnit` `process()` call (no OS-level
+  interruption or process isolation).
+- It does not reduce bounded queue memory or remove the need to size
+  `queue_capacity`; a too-small queue can still throttle throughput.
+- It does not change streaming semantics; streaming sessions have their own
+  long-lived worker lifecycle.
+
+## Evidence
+
+- Equivalence, fallback, error/panic, convergence, backpressure, drop
+  reclamation, and concurrent-call refusal:
+  `crates/modelbox-core/tests/worker_pool.rs`.
+- Harness: `crates/modelbox-core/examples/worker_pool_ab.rs`.
+- Archived A/B: `benchmarks/baselines/2026-12-11-linux-aarch64-worker-pool-ab.json`.
