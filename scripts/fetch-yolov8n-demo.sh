@@ -20,14 +20,34 @@ download() {
   local url="$1" dest="$2"
   local tmp="${dest}.part"
   rm -f "${tmp}"
-  curl --fail --location --retry 3 --retry-delay 2 \
-    --connect-timeout 20 --max-time 300 --output "${tmp}" "${url}"
+  if ! curl --fail --location --retry 3 --retry-delay 2 \
+    --connect-timeout 20 --max-time 300 --output "${tmp}" "${url}"; then
+    rm -f "${tmp}"
+    return 1
+  fi
   mv "${tmp}" "${dest}"
 }
 
 if ! verify_model; then
   echo "Downloading externally hosted YOLOv8n ONNX (AGPL-3.0) ..."
-  download "https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx" "${MODEL}"
+  # huggingface.co can be unreachable from mainland-CN CI workers; hf-mirror.com
+  # serves the identical file. Every source must pass the pinned SHA256 below.
+  model_ok=0
+  for url in \
+    "https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx" \
+    "https://hf-mirror.com/webml/yolov8n/resolve/main/onnx/yolov8n.onnx"; do
+    echo "  trying ${url}"
+    if download "${url}" "${MODEL}" && verify_model; then
+      model_ok=1
+      break
+    fi
+    rm -f "${MODEL}"
+    echo "  source failed or hash mismatch: ${url}" >&2
+  done
+  if [[ "${model_ok}" -ne 1 ]]; then
+    echo "ERROR: no model source produced the pinned SHA256" >&2
+    exit 1
+  fi
 fi
 verify_model || { echo "ERROR: YOLOv8n SHA256 mismatch" >&2; exit 1; }
 
