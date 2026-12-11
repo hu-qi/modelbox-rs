@@ -1,0 +1,46 @@
+{
+  "benchmark": "stream_soak",
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/50",
+    "purpose": "10-minute streaming soak with RSS sampling: turn 'no leak' into a stated bound",
+    "host": {
+      "os": "macOS",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "harness": "./target/release/examples/stream_soak 600 16 16 1000000000 15 # seconds, ingress, egress, frame_budget, rss_interval_seconds",
+    "graph": "tensor.input -> identity -> tensor.output (3 nodes, empty operator), 1x3x64x64 f32"
+  },
+  "result": {
+    "elapsed_seconds": 600.000007916,
+    "ended_by": "deadline",
+    "frames_ingested": 46081764,
+    "frames_received_after_finish": 46081764,
+    "ingest_errors": 0,
+    "receive_errors": 0,
+    "frames_per_second": 76802.9,
+    "end_to_end_latency_ms": {
+      "p50_ms": 0.011292,
+      "p95_ms": 0.024084,
+      "p99_ms": 0.056667,
+      "max_ms": 1.675291
+    },
+    "latency_samples_kept": 200000,
+    "latency_samples_seen": 46081764,
+    "rss_first_kb": 5696,
+    "rss_last_kb": 5856,
+    "rss_max_kb": 5856,
+    "rss_growth_kb": 160,
+    "rss_samples": 40,
+    "rss_slope_kib_per_minute": 11.4
+  },
+  "finding": "46,081,764 frames over 600 s with **+160 KiB** total RSS growth (slope +11.4 KiB/min, ≈ 0.2 % of RSS per hour) and zero ingest/receive errors. p50 0.011 ms / p99 0.057 ms — identical to the 60 s and 15 min runs, so latency does not drift with duration. The earlier +34 MiB/min 'leak' was the harness keeping every frame latency in an unbounded Vec; reservoir sampling (cap 200 000) removed it. RSS grew from 5696 to 5856 KiB, still growing slowly — the honest statement is a bound (+11 KiB/min), not 'no leak'.",
+  "limitations": [
+    "10 minutes ≠ 24 hours; the +11.4 KiB/min slope is the basis for a claimed bound, not a proof.",
+    "Empty operator: measures transport/queue/allocator behaviour, not model latency.",
+    "Single process, single session; third-party FlowUnits are not exercised.",
+    "RSS on macOS comes from `ps -o rss` (see ProcessMemory.source); peak RSS is unavailable there."
+  ]
+}
