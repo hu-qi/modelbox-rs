@@ -240,6 +240,40 @@ class TensorDiffTest(unittest.TestCase):
         self.assertEqual(diff["groups"]["all"]["count"], 2)
         self.assertAlmostEqual(diff["groups"]["all"]["max_abs"], 1.0, places=6)
 
+    def test_grouped_raw_dump_does_not_clobber_detection_rows(self):
+        """回归：分组切分曾把外层 `rows`（检测列表）覆盖成 int，导致 CLI 输出崩溃。
+
+        `run_comparison` 的 `detections` 必须是**检测行列表**，不是行数。
+        这条用例通过真实调用 run_comparison（带 dumps）来守护，而不是只测 tensor_diff。
+        """
+        reference = build_reference()
+        trace = build_trace()
+        reference_dump = os.path.join(self.directory.name, "ref")
+        trace_dump = os.path.join(self.directory.name, "tr")
+        os.makedirs(reference_dump, exist_ok=True)
+        os.makedirs(trace_dump, exist_ok=True)
+        # 小尺寸 [1, 6, 2]：前 4 行 box、后 2 行 score，共 12 个元素
+        values = [0.0] * 12
+        self.write(os.path.join("ref", "raw-output-f32.bin"), values)
+        self.write(os.path.join("tr", "raw-output-f32.bin"), values)
+        self.write(os.path.join("ref", "preprocess-chw-f32.bin"), [0.0, 1.0])
+        self.write(os.path.join("tr", "preprocess-chw-f32.bin"), [0.0, 1.0])
+        groups = {name: {"min": 0.0, "max": 1.0, "mean": 0.5, "mean_abs": 0.5}
+                  for name in ("cx", "cy", "w", "h")}
+        stats = {"overall": {"min": 0.0, "max": 1.0, "mean": 0.5, "mean_abs": 0.5},
+                 "groups": groups}
+        reference["raw_output"] = {"shape": [1, 6, 2], "stats": stats}
+        reference["preprocess"]["input_shape"] = [1, 1, 1, 2]
+        trace["raw_output"] = {"shape": [1, 6, 2], "stats": stats}
+        trace["preprocess"] = {"input_shape": [1, 1, 1, 2]}
+
+        comparison = comparator.run_comparison(
+            reference, trace, reference_dump=reference_dump, trace_dump=trace_dump)
+        self.assertIsInstance(comparison["detections"], list)
+        axes = {item["axis"] for item in comparison["checks"]}
+        self.assertIn("raw_output.group_boxes.max_abs", axes)
+        self.assertIn("raw_output.group_scores.max_abs", axes)
+
     def test_element_count_mismatch_raises(self):
         left = self.write("left.bin", [0.0])
         right = self.write("right.bin", [0.0, 1.0])
