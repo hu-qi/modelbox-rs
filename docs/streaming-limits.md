@@ -117,3 +117,31 @@ max 13.8 ms (single outlier). Archive:
 p50 and p99 are **identical to the 60 s run** (0.011 / 0.048 ms), which is the interesting part: latency
 did not drift over 15× the duration. That still does **not** make this a 24 h soak — it is 15 minutes,
 one session, one trivial operator, and no process-level memory-growth sampling was captured.
+
+## RSS sampling, and a leak the instrument found in itself
+
+`stream_soak` now samples process RSS every `--rss-interval-seconds` (5th positional argument, default 60)
+through `modelbox_core::process_memory()` and reports the series plus a least-squares slope in KiB/min.
+
+**The first run of this feature reported +34 MiB/min of growth.** That was not the runtime: the harness kept
+every frame latency in an unbounded `Vec` (4.4M frames × 16 B ≈ 70 MB in two minutes). The measurement
+instrument was the leak. `stream_soak` now uses reservoir sampling (Algorithm R, cap 200 000 samples) and
+reports `latency_samples_kept` / `latency_samples_seen` so the sampling basis is visible.
+
+After the fix, two runs:
+
+| run | frames | RSS first → last | slope | p50 / p99 |
+|---|---|---|---|---|
+| 2 min | 4 312 749 | 5 712 → 5 792 KiB (**+80 KiB**) | +26.5 KiB/min | 0.027 / 0.069 ms |
+| 10 min | 46 081 764 | 5 696 → 5 856 KiB (**+160 KiB**) | **+11.4 KiB/min** (≈ 0.2 %/h) | 0.011 / 0.057 ms |
+
+The 10-minute run is archived as
+`benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-10m-rss.json`. Note that RSS is still *slowly*
+growing: the defensible statement is a bound (+11 KiB/min), not "no leak".
+
+Two lessons worth keeping:
+
+1. **A growth number is only as good as the instrument.** Sampling RSS without bounding the harness's own
+   allocations produces a confident, wrong "leak".
+2. **A slope is not a leak proof.** What the slope buys you is the ability to *state a bound*
+   ("< X KiB/min over 24 h") instead of asserting "no leak" after some fixed duration.
