@@ -224,7 +224,12 @@
 - [ ] **v0.3 Edge AI**：RK3588 / RKNN（版本固定的厂商 SDK）、GStreamer/FFmpeg / RTSP、设备内存所有权、重连、恢复与长时间 soak、Watchdog。
 - [ ] **v0.4 Flow Studio**：可视化 DAG 编辑、参数校验、端到端运行、日志追踪、导入导出；原 ModelBox Graphviz-DOT-in-TOML 只规划先读兼容层。
 - [ ] **v0.5 生态**：Python SDK、稳定版本化 C ABI、TypeScript 控制端、插件打包/签名、Docs 站点、Release/tag 自动化。
-- [ ] **首个版本发布**：仓库 CI 成功已确认，但发布 tag、API 兼容声明、许可证审计、产物交付矩阵仍要实际处理。
+- [x] **首个版本发布**：`v0.1.0`（2026-12-11）已发布。清单与兼容性承诺见 [release-checklist.md](release-checklist.md)，变更见 [CHANGELOG.md](../CHANGELOG.md)。
+  - **实际发布**：GitHub tag + source archive（Apache-2.0）。
+  - **明确不发布**：CLI 二进制（无跨平台构建/签名矩阵）、crates.io 包、Python SDK 到索引、
+    模型权重与示例图片（AGPL-3.0，许可限制）。
+  - **兼容性承诺**：`GraphSpec` / 张量封皮 / CLI 子命令在 0.x 内尽量稳定；Rust crate API
+    与 C ABI **不承诺** SemVer 稳定。
 
 ## 已完成并保留的硬证据（不要重复开票）
 
