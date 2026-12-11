@@ -182,6 +182,28 @@ class TensorDiffTest(unittest.TestCase):
         self.assertAlmostEqual(diff["max_abs"], 0.25, places=6)
         self.assertEqual(diff["nonzero_elements"], 1)
 
+    def test_reports_percentile_distribution(self):
+        """P1-01：只给 max_abs 会误判「普遍差异 vs 少数离群点」，需输出分位。"""
+        left = self.write("p_left.bin", [0.0] * 97 + [1.0, 2.0, 3.0])
+        right = self.write("p_right.bin", [0.0] * 97 + [0.9, 1.8, 2.7])
+        diff = comparator.tensor_diff(left, right)
+        self.assertAlmostEqual(diff["max_abs"], 0.3, places=6)
+        # 97/100 个元素完全相同 → p50 与 p90 都是 0；p99 落在最大的几个里
+        self.assertEqual(diff["p50_abs"], 0.0)
+        self.assertEqual(diff["p90_abs"], 0.0)
+        self.assertGreater(diff["p99_abs"], 0.0)
+
+    def test_worst_pixels_reports_largest_deltas_with_index(self):
+        left = self.write("w_left.bin", [0.0, 0.0, 0.0, 0.0])
+        right = self.write("w_right.bin", [0.0, 0.4, 0.1, 0.2])
+        diff = comparator.tensor_diff(left, right, worst=2)
+        worst = diff["worst"]
+        self.assertEqual([item["index"] for item in worst], [1, 3])
+        self.assertAlmostEqual(worst[0]["delta_abs"], 0.4, places=6)
+        self.assertAlmostEqual(worst[1]["delta_abs"], 0.2, places=6)
+        # 默认不输出，避免大张量把 JSON 撑爆
+        self.assertNotIn("worst", comparator.tensor_diff(left, right))
+
     def test_element_count_mismatch_raises(self):
         left = self.write("left.bin", [0.0])
         right = self.write("right.bin", [0.0, 1.0])
