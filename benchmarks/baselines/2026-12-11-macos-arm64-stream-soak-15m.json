@@ -1,0 +1,40 @@
+{
+  "benchmark": "stream_soak",
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/50",
+    "purpose": "P2-02 longer-running streaming soak (15 min) — still not a 24h soak claim",
+    "host": {
+      "os": "macOS",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "harness": "cargo build --release -p modelbox-core --example stream_soak && ./target/release/examples/stream_soak 900 16 16 100000000",
+    "graph": "tensor.input -> identity -> tensor.output (3 nodes, empty operator), 1x3x64x64 f32"
+  },
+  "result": {
+    "requested_duration_seconds": 900,
+    "elapsed_seconds": 900.000036666,
+    "ended_by": "deadline",
+    "frames_ingested": 70536389,
+    "frames_received_after_finish": 70536389,
+    "ingest_errors": 0,
+    "receive_errors": 0,
+    "frames_per_second": 78373.76,
+    "end_to_end_latency_ms": {
+      "count": 70536389,
+      "max_ms": 13.835208,
+      "min_ms": 0.001458,
+      "p50_ms": 0.011167,
+      "p95_ms": 0.022333,
+      "p99_ms": 0.047958
+    }
+  },
+  "limitations": [
+    "15 minutes ≠ 24 hours: no multi-hour leak claim is made.",
+    "Trivially fast operator: measures transport/queue overhead, not model latency.",
+    "Cannot prove third-party FlowUnits do not block or leak inside process().",
+    "p50/p99 are stable versus the 60 s run (0.011/0.048 ms both times); max 13.8 ms is a single outlier."
+  ]
+}
