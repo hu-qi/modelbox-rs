@@ -201,7 +201,19 @@
     `tests/stream_failure_injection.rs` 覆盖「下游断连」「消费者停止读取后 finish 不死锁」
     「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
     边界与指标写入 [streaming-limits.md](streaming-limits.md)（明确**不承诺**强制终止线程、未跑 24h soak）。
-    **仍缺**：Worker 池化/复用、真正的 24h soak、进程级隔离。因此本项不勾选。
+    **仍缺**：真正的 24h soak、进程级隔离。因此本项不勾选。
+  - **可选 Worker 池化（2026-12-11，Issue #101）**：新增 `Runtime::with_worker_pool(capacity)` +
+    `run_plan_pooled` / `run_many_pooled`；固定容量线程池跨 run 复用，默认 `run`/`run_plan` 路径不变、可回滚。
+    每次 run 重建 run-scoped 上下文（captures/cancelled/errors），沿用 `plan.queue_capacity` 有界边通道；
+    容量小于节点数时回落 scoped 路径，失败/取消复用 `FirstError` + `cancelled` 协作式收敛，`Runtime` drop 时 join
+    全部池线程（无 detached thread）。**池化 Runtime 一次只跑一个 run**：并发/重入的池化调用立即返回明确错误
+    （任务通道与线程数均按单个 run 的节点数界定），需要并行负载时一线程一 Runtime。等价性/背压/失败与 panic/
+    回落/启停回收/并发拒绝用例见 `crates/modelbox-core/tests/worker_pool.rs`，设计边界见
+    [worker-pool.md](worker-pool.md)；同机 Release A/B（3 次取中位，空算子 identity，**仅 Linux aarch64 归档**，
+    macOS 归档待补）见
+    [2026-12-11-linux-aarch64-worker-pool-ab.json](../benchmarks/baselines/2026-12-11-linux-aarch64-worker-pool-ab.json)。
+    **边界**：只消除有限批次每 run 的 thread spawn 开销；**不**抢占 `process()` 内阻塞、不做跨进程隔离，
+    也不覆盖流式会话的 worker 生命周期。
   - **新增可重跑 soak harness（2026-12-11，PR #95）**：`crates/modelbox-core/examples/stream_soak.rs`
     （`stream_soak <seconds> <ingress> <egress> [frame_budget]`），报告帧数/速率/端到端分位/错误数，
     并**区分 `ended_by=deadline|frame_budget`**，避免把「帧预算耗尽」说成「跑了 60 秒」。
