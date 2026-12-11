@@ -291,3 +291,22 @@ newer libstdc++ than EulerOS's GCC 10.3 provides): link the Python wheel's runti
 `ORT_LIB_LOCATION=<dir containing libonnxruntime.so + libonnxruntime.so.1>` and
 `ORT_PREFER_DYNAMIC_LINK=1` (plus `LD_LIBRARY_PATH` at run time). That is also what makes the two
 sides share one ONNX Runtime build in this report.
+
+## Why the raw-output axis is now reported per group
+
+The raw ONNX output is `[1, 84, 8400]`: rows 0–3 are box coordinates in pixels (hundreds of units),
+rows 4–83 are class scores in `0..1`. A single `tensor_max_abs` over both is not a meaningful acceptance
+gate — the box rows dominate it, so the score rows can drift arbitrarily and still "pass", while a tiny,
+harmless box jitter fails.
+
+`compare_yolov8n_reference.py` therefore splits the raw dump into two groups and checks each against its own
+tolerance:
+
+| axis | tolerance | what it measures |
+|---|---|---|
+| `raw_output.group_boxes.max_abs` | `raw_box_max_abs_px` (2.0) | coordinate error, in pixels |
+| `raw_output.group_scores.max_abs` | `raw_score_max_abs` (0.02) | score error, in probability units |
+| `raw_output.tensor_max_abs` | max(box, score) | **kept** as the strict overall number |
+
+The overall check is deliberately still reported: grouping adds resolution, it does not replace or relax the
+blanket gate. A change is only "passing" if both the grouped checks and the overall check pass.

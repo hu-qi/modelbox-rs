@@ -77,7 +77,7 @@ def read_f32_le(path):
     return values, raw
 
 
-def tensor_diff(left_path, right_path, worst=0):
+def tensor_diff(left_path, right_path, worst=0, groups=None):
     left, left_raw = read_f32_le(left_path)
     right, right_raw = read_f32_le(right_path)
     if len(left) != len(right):
@@ -86,6 +86,19 @@ def tensor_diff(left_path, right_path, worst=0):
     maximum = max(deltas) if deltas else 0.0
     total_abs = sum(deltas)
     nonzero = sum(1 for delta in deltas if delta > 0.0)
+    group_stats = {}
+    if groups:
+        for group in groups:
+            start = max(0, int(group["start"]))
+            end = min(len(deltas), int(group["end"]))
+            window = deltas[start:end]
+            if window:
+                group_stats[group["name"]] = {
+                    "count": len(window),
+                    "max_abs": max(window),
+                    "mean_abs": sum(window) / len(window),
+                    "elements": [start, end],
+                }
 
     # 分布统计（P1-01：判断「差异是普遍的还是一两个离群点」必需；只给 max 会误判）
     ordered = sorted(deltas)
@@ -108,6 +121,8 @@ def tensor_diff(left_path, right_path, worst=0):
         "nonzero_elements": nonzero,
         "nonzero_fraction": nonzero / float(len(left)) if left else 0.0,
     }
+    if group_stats:
+        result["groups"] = group_stats
     if worst > 0 and deltas:
         top = heapq.nlargest(worst, range(len(deltas)), key=lambda i: deltas[i])
         result["worst"] = [
@@ -303,13 +318,32 @@ def run_comparison(reference, other, model=None, image=None, reference_dump=None
         input_diff = tensor_diff(os.path.join(reference_dump, "preprocess-chw-f32.bin"),
                                  os.path.join(trace_dump, "preprocess-chw-f32.bin"),
                                  worst=worst_pixels)
+        # 分组：raw 输出是 [1, 4+80, 8400]，前 4 行是框坐标（px 量级），
+        # 后 80 行是类别分数（0..1 量级）。用一个 max_abs 覆盖两种量纲会导致
+        # 只看分数时永远"通过"、只看框时永远"失败"——所以分组报告。
+        raw_groups = None
+        shape = (reference.get("raw_output") or {}).get("shape") or []
+        if len(shape) == 3 and shape[0] == 1 and shape[2]:
+            per_row = int(shape[2])
+            rows = int(shape[1])
+            raw_groups = [
+                {"name": "boxes", "start": 0, "end": min(4, rows) * per_row},
+                {"name": "scores", "start": min(4, rows) * per_row, "end": rows * per_row},
+            ]
         raw_diff = tensor_diff(os.path.join(reference_dump, "raw-output-f32.bin"),
                                os.path.join(trace_dump, "raw-output-f32.bin"),
-                               worst=worst_pixels)
+                               worst=worst_pixels, groups=raw_groups)
         tensor_results = {"input": input_diff, "raw": raw_diff}
         results.append(check("input_tensor.max_abs", input_diff["max_abs"],
                              tolerances["input_pixel_max_abs"],
                              input_diff["max_abs"] <= tolerances["input_pixel_max_abs"]))
+        for group_name, group in (raw_diff.get("groups") or {}).items():
+            bound = (tolerances["raw_box_max_abs_px"] if group_name == "boxes"
+                     else tolerances["raw_score_max_abs"])
+            results.append(check("raw_output.group_%s.max_abs" % group_name,
+                                 group["max_abs"], bound,
+                                 group["max_abs"] <= bound,
+                                 "elements %s" % (group["elements"],)))
         results.append(check("raw_output.tensor_max_abs", raw_diff["max_abs"],
                              max(tolerances["raw_box_max_abs_px"],
                                  tolerances["raw_score_max_abs"]),
