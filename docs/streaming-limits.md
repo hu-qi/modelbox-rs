@@ -67,3 +67,23 @@ than implied.
 - Worker pooling / CPU compute pool (P2-02).
 - Windowed joins, multi-source graphs, dynamic reconfiguration while streaming.
 - Long-running resource reclamation guarantees beyond `finish`/`cancel`.
+
+## Reproducible soak harness (2026-12-11)
+
+`cargo run --release -p modelbox-core --example stream_soak -- <seconds> <ingress> <egress> [frame_budget]`
+
+Reports ingested/received frames, per-frame end-to-end latency percentiles, and error counts. It also states
+whether the run ended at the requested **deadline** or hit the **frame budget** — a budget-limited run must not
+be reported as "soaked for N seconds".
+
+Measured on an Apple M4 Mac mini (Release, 60 s, ingress/egress = 16/16, empty operator):
+**4,651,487 frames, 77.5k frames/s, 0 ingest/receive errors**, end-to-end p50 0.011 ms, p95 0.020 ms,
+p99 0.048 ms, max 10.08 ms (single outlier). Archive:
+`benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-60s.json`.
+
+Limits that still stand:
+
+- 60 s ≠ 24 h; no multi-hour leak claim is made.
+- The operator is trivial, so this measures transport/queue overhead, not model latency.
+- A third-party FlowUnit blocking inside `process()` still cannot be preempted; only cooperative
+  cancellation is guaranteed.

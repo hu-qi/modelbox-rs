@@ -1,0 +1,42 @@
+{
+  "benchmark": "stream_soak",
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/50",
+    "purpose": "P2-02 reproducible long-running streaming soak (60s), not a 24h soak claim",
+    "host": {
+      "os": "macOS",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "commit": "50d6bf6",
+    "harness": "cargo build --release -p modelbox-core --example stream_soak && ./target/release/examples/stream_soak 60 16 16 100000000",
+    "graph": "tensor.input -> identity -> tensor.output (3 nodes, empty operator), 1x3x64x64 f32"
+  },
+  "result": {
+    "requested_duration_seconds": 60,
+    "elapsed_seconds": 60.000008417,
+    "ended_by": "deadline",
+    "frames_ingested": 4651487,
+    "frames_received_after_finish": 4651487,
+    "ingest_errors": 0,
+    "receive_errors": 0,
+    "frames_per_second": 77524.77,
+    "end_to_end_latency_ms": {
+      "count": 4651487,
+      "min": 0.001459,
+      "p50": 0.011375,
+      "p95": 0.020208,
+      "p99": 0.047833,
+      "max": 10.078375
+    }
+  },
+  "limitations": [
+    "60s single session in one process; NOT a 24h soak.",
+    "Trivially fast operator: measures transport/queue overhead, not model latency.",
+    "Cannot prove third-party FlowUnits do not leak or block inside process().",
+    "max latency 10.08 ms is a single outlier (p99 is 0.048 ms); no bimodal pattern observed."
+  ]
+}
