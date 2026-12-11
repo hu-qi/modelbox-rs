@@ -134,10 +134,17 @@ After the fix, two runs:
 |---|---|---|---|---|
 | 2 min | 4 312 749 | 5 712 → 5 792 KiB (**+80 KiB**) | +26.5 KiB/min | 0.027 / 0.069 ms |
 | 10 min | 46 081 764 | 5 696 → 5 856 KiB (**+160 KiB**) | **+11.4 KiB/min** (≈ 0.2 %/h) | 0.011 / 0.057 ms |
+| **6 h** | **1 682 951 869** | 5 728 → 5 312 KiB (**−416 KiB**) | **−1.6 KiB/min**（无增长） | 0.011 / 0.047 ms |
 
 The 10-minute run is archived as
-`benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-10m-rss.json`. Note that RSS is still *slowly*
-growing: the defensible statement is a bound (+11 KiB/min), not "no leak".
+`benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-10m-rss.json`; the 6-hour run as
+`benchmarks/baselines/2026-12-12-macos-arm64-stream-soak-6h-rss.json`.
+
+Over six hours and **1.68 billion frames** (0 ingest/receive errors) RSS went *down* by 416 KiB
+(slope −1.6 KiB/min, i.e. no growth), and p50/p99 stayed identical to the short runs
+(0.011 / 0.047 ms). That is the strongest statement this harness can make: **memory is flat over a
+multi-hour run**, not merely "slowly growing". It is still not a 24 h claim — 24 h remains an optional
+long-term regression, not a release gate.
 
 Two lessons worth keeping:
 

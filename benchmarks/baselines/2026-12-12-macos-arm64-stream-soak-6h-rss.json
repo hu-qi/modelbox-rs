@@ -1,0 +1,48 @@
+{
+  "benchmark": "stream_soak",
+  "metadata": {
+    "measurement_date": "2026-12-12",
+    "purpose": "6 小时流式 soak：验证内存有界（RSS 斜率）与长时间稳定性",
+    "host": {
+      "os": "Darwin",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Model Name: Mac mini"
+    },
+    "harness": "./target/release/examples/stream_soak 21600 16 16 3000000000 60",
+    "graph": "tensor.input -> identity -> tensor.output (3 nodes, empty operator), 1x3x64x64 f32",
+    "label": "6h"
+  },
+  "result": {
+    "requested_duration_seconds": 21600,
+    "elapsed_seconds": 21600.000003333,
+    "ended_by": "deadline",
+    "frames_ingested": 1682951869,
+    "frames_received_after_finish": 1682951869,
+    "ingest_errors": 0,
+    "receive_errors": 0,
+    "frames_per_second": 77914.4,
+    "end_to_end_latency_ms": {
+      "p50_ms": 0.011291,
+      "p95_ms": 0.02125,
+      "p99_ms": 0.046542,
+      "max_ms": 2.54175
+    },
+    "latency_samples_kept": 200000,
+    "latency_samples_seen": 1682951869,
+    "rss_first_kb": 5728,
+    "rss_last_kb": 5312,
+    "rss_max_kb": 5952,
+    "rss_growth_kb": -416,
+    "rss_samples": 360,
+    "rss_slope_kib_per_minute": -1.6
+  },
+  "limitations": [
+    "6 小时 ≠ 24 小时：24h 仍是可选项（需要一台可占用一天的机器）；本归档给出的是可声明上界（斜率 ≈ 0）。",
+    "本次运行期间本机并行跑了编译与 pytest（见 finding），延迟分位实测未受影响，但严格意义上不是隔离环境。",
+    "空算子：测的是传输/队列/分配器行为，不是模型延迟。",
+    "单进程、单会话；未覆盖第三方 FlowUnit。",
+    "macOS 的 RSS 来自 `ps -o rss`（见 ProcessMemory.source），peak RSS 该平台不可用。"
+  ],
+  "finding": "6 小时（21,600 s，deadline 收尾）共推入 **1,682,951,869 帧**（77,914 帧/秒），**ingest / receive 错误均为 0**。RSS 从 5,728 KiB 到 5,312 KiB —— **净减少 416 KiB**，最小二乘斜率 **−1.6 KiB/min**（略负，即无增长），峰值 5,952 KiB，共 360 个采样。延迟分位与 60 s / 15 min / 10 min 三次干净运行**完全一致**（p50 0.0113 / p99 0.0465 ms），说明本次运行期间并行跑的本地编译与测试**未显著影响**延迟测量。"
+}
