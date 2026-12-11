@@ -100,7 +100,7 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
 
     let rgb = image::open(&args[0]).map_err(invalid)?.to_rgb8();
     let (input, _) = yolo_infer::letterbox(&rgb)?;
-    let bytes = input.data().len() * std::mem::size_of::<f32>();
+    let bytes = std::mem::size_of_val(input.data());
     let mut runtime = Runtime::default();
     let identity = Arc::new(OwnedIdentity);
     runtime.registry_mut().register(identity.clone())?;

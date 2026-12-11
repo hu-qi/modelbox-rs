@@ -125,37 +125,6 @@ pub(crate) fn run(args: Vec<String>) -> Result<(), FlowError> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{batch_input_bytes, nearest_rank, parse_count};
-    use modelbox_core::TensorF32;
-
-    #[test]
-    fn batch_input_budget_is_bounded() {
-        let input = TensorF32::new(vec![2], vec![1.0, 2.0]).unwrap();
-        assert_eq!(batch_input_bytes(&input, 10).unwrap(), 80);
-        assert!(batch_input_bytes(&input, 10_000_000).is_err());
-    }
-
-    #[test]
-    fn percentile_uses_nearest_rank() {
-        assert_eq!(nearest_rank(&[1, 2, 3, 4, 5], 50, 100), 3);
-        assert_eq!(nearest_rank(&[1, 2, 3, 4, 5], 95, 100), 5);
-        assert_eq!(nearest_rank(&[1], 95, 100), 1);
-    }
-
-    #[test]
-    fn iteration_bounds_are_enforced() {
-        assert!(parse_count(Some(&"0".to_owned()), 100, 10_000, "iterations").is_err());
-        assert!(parse_count(Some(&"10001".to_owned()), 100, 10_000, "iterations").is_err());
-        assert_eq!(
-            parse_count(Some(&"12".to_owned()), 100, 10_000, "iterations").unwrap(),
-            12
-        );
-        assert_eq!(parse_count(None, 100, 10_000, "iterations").unwrap(), 100);
-    }
-}
-
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
 const TENSOR_IN: [PortDef; 1] = [PortDef::new("in", DataType::TensorF32)];
@@ -352,4 +321,35 @@ fn run_batch_impl(args: Vec<String>, without_onnx: bool) -> Result<(), FlowError
         }))?
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{batch_input_bytes, nearest_rank, parse_count};
+    use modelbox_core::TensorF32;
+
+    #[test]
+    fn batch_input_budget_is_bounded() {
+        let input = TensorF32::new(vec![2], vec![1.0, 2.0]).unwrap();
+        assert_eq!(batch_input_bytes(&input, 10).unwrap(), 80);
+        assert!(batch_input_bytes(&input, 10_000_000).is_err());
+    }
+
+    #[test]
+    fn percentile_uses_nearest_rank() {
+        assert_eq!(nearest_rank(&[1, 2, 3, 4, 5], 50, 100), 3);
+        assert_eq!(nearest_rank(&[1, 2, 3, 4, 5], 95, 100), 5);
+        assert_eq!(nearest_rank(&[1], 95, 100), 1);
+    }
+
+    #[test]
+    fn iteration_bounds_are_enforced() {
+        assert!(parse_count(Some(&"0".to_owned()), 100, 10_000, "iterations").is_err());
+        assert!(parse_count(Some(&"10001".to_owned()), 100, 10_000, "iterations").is_err());
+        assert_eq!(
+            parse_count(Some(&"12".to_owned()), 100, 10_000, "iterations").unwrap(),
+            12
+        );
+        assert_eq!(parse_count(None, 100, 10_000, "iterations").unwrap(), 100);
+    }
 }
