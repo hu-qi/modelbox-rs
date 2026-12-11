@@ -44,13 +44,43 @@ pooled entry points transparently fall back to the default scoped path.
   blocked on send to a node whose task has no free thread), which is a
   deadlock. Falling back is safer than blocking on pool slots.
 
+## Concurrency (one pooled run at a time)
+
+The pool's two bounds — `capacity` threads and a `capacity`-slot task channel —
+are sized for **a single run**, so a pooled runtime executes **one run at a
+time**. A second `run_plan_pooled` / `run_many_pooled` call on the same runtime
+while a pooled run is in flight returns `FlowError::Execution`
+(`worker pool runtime is already running a pooled run`) immediately; it does not
+queue and does not wait.
+
+This is a contract, not an incidental limitation. `Runtime` is `Sync` and the
+pooled entry points take `&self`, so the type system permits concurrent calls
+while the queue sizing above does not. Two interleaved runs enqueue more tasks
+than the channel holds and occupy more waiters than there are threads: a node
+blocked in `receive` keeps its thread while its own upstream task is still
+queued with no free worker left to run it, and every pool thread ends up blocked.
+That is a hard deadlock, so refusing the second run is the safe outcome; failing
+fast also keeps a caller's mistake from becoming an unbounded hang.
+
+- Use **one runtime per thread** for parallel workloads (`Runtime::with_worker_pool`
+  is cheap relative to a run for finite batches).
+- The default `run` / `run_many` / `run_plan` paths are unaffected: they do not
+  touch the pool and stay freely concurrent.
+- Reentrancy is refused on the same terms: a `FlowUnit` that calls back into a
+  pooled run on its own runtime from `process()` gets the same error instead of
+  deadlocking.
+- The slot is released on drop, so a failed or panicking run does not leave the
+  pool claimed.
+
 ## Queues and backpressure
 
 Pooling does not add a new unbounded buffer.
 
 - Per-edge channels stay bounded by the compiled plan's `queue_capacity`.
-- The pool task channel is bounded by `capacity`; a run only enqueues at most
-  `node_count <= capacity` tasks, so enqueueing cannot exceed the bound.
+- The pool task channel is bounded by `capacity`. Because only one run drives the
+  pool at a time (see above), a run enqueues at most `node_count <= capacity`
+  tasks, so enqueueing cannot exceed the bound. This argument does **not** extend
+  to overlapping runs — that is exactly why overlapping runs are refused.
 - Per-run completion signalling uses a bounded slot per node, so there is no
   unbounded result buffering.
 
@@ -116,7 +146,8 @@ What pooling does **not** solve:
 
 ## Evidence
 
-- Equivalence, fallback, error/panic, convergence, backpressure, and drop
-  reclamation: `crates/modelbox-core/tests/worker_pool.rs`.
+- Equivalence, fallback, error/panic, convergence, backpressure, drop
+  reclamation, and concurrent-call refusal:
+  `crates/modelbox-core/tests/worker_pool.rs`.
 - Harness: `crates/modelbox-core/examples/worker_pool_ab.rs`.
 - Archived A/B: `benchmarks/baselines/2026-12-11-linux-aarch64-worker-pool-ab.json`.
