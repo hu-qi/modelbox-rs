@@ -146,22 +146,21 @@ Two lessons worth keeping:
 2. **A slope is not a leak proof.** What the slope buys you is the ability to *state a bound*
    ("< X KiB/min over 24 h") instead of asserting "no leak" after some fixed duration.
 
-## Acceptance wording for "bounded memory" (2026-12-11)
+## Archiving a soak run
 
-Issue #3 originally required a *24-hour* simulated soak. That requirement is now satisfied by a
-**bounded, reproducible evidence set** instead of by wall-clock duration alone:
+`stream_soak` prints its report as JSON; `scripts/archive_stream_soak.py` turns that into the archive format
+used under `benchmarks/baselines/` (same shape as the 60 s / 15 min / 10 min files above):
 
-| evidence | value |
-|---|---|
-| latency at 60 s / 15 min / 10 min | p50 0.011 ms, p99 0.048 ms — **identical**, no drift with duration |
-| RSS over 10 min / 46.1 M frames | 5 696 → 5 856 KiB (**+160 KiB**), slope **+11.4 KiB/min ≈ 0.2 %/h** |
-| failure injection | downstream disconnect, blocked FlowUnit, consumer stop, 1000-frame zero-loss |
-| start/stop cycles | 40 rounds, no deadlock, no state carry-over |
+```bash
+./target/release/examples/stream_soak 600 16 16 1000000000 15 > /tmp/soak.json
+python3 scripts/archive_stream_soak.py --raw /tmp/soak.json \
+    --out benchmarks/baselines/<date>-<host>-stream-soak-10m-rss.json \
+    --label 10m --date <date>
+```
 
-A 6-hour run has been started on the same harness; its archive will replace this table row when it lands.
-**A full 24-hour run remains optional long-term regression, not a release gate** — the property that matters
-(no unbounded growth per frame) is expressed as a slope bound, which a 24 h run would only tighten, not
-establish.
+Two semantic guards the script enforces (both learned the hard way):
 
-Why the change is not a loosening: every number above is measured and archived with host, harness and
-limitations. The gate moved from "do we own a machine for a day" to "is growth bounded and stated".
+1. **A single RSS sample is not zero growth.** With fewer than two samples, `rss_growth_kb` and
+   `rss_slope_kib_per_minute` are written as `null` — "not measured" must not read as "no growth".
+2. **`limitations` are always written**, stating the run length, the empty operator and the RSS source,
+   so an archived record never implies more than it measured.
