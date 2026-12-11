@@ -187,6 +187,21 @@
     「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
     边界与指标写入 [streaming-limits.md](streaming-limits.md)（明确**不承诺**强制终止线程、未跑 24h soak）。
     **仍缺**：Worker 池化/复用、真正的 24h soak、进程级隔离。因此本项不勾选。
+  - **新增可重跑 soak harness（2026-12-11，PR #95）**：`crates/modelbox-core/examples/stream_soak.rs`
+    （`stream_soak <seconds> <ingress> <egress> [frame_budget]`），报告帧数/速率/端到端分位/错误数，
+    并**区分 `ended_by=deadline|frame_budget`**，避免把「帧预算耗尽」说成「跑了 60 秒」。
+    本机 60 秒实测（Apple M4 Mac mini，Release，ingress/egress=16/16，空算子）：
+    **4,651,487 帧 / 77.5k fps / 0 错误 / 0 丢失**，端到端 p50 0.011 ms、p95 0.020 ms、
+    p99 0.048 ms、max 10.08 ms（单个离群点，非双峰）；归档
+    [2026-12-11-macos-arm64-stream-soak-60s.json](../benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-60s.json)。
+  - **循环启停用例（2026-12-11）**：新增 `crates/modelbox-core/tests/stream_lifecycle_stress.rs`（4 例）：
+    1. **40 轮** `open_stream → ingest 8 帧 → 读 1 帧 → cancel`，每轮断言计数只统计本会话，
+       且单轮 < 10s、总时长 < 60s（死锁会超时而不是静默通过）；
+    2. 帧 id 在**每个新会话重新分配且不串号**（实测起点为 1；用例只断言严格递增与跨轮一致，
+       不把起点钉死成 0，避免与内部实现耦合）；
+    3. `finish` 重复调用幂等：第二次返回同一 summary、不重复计数；
+    4. `finish` 之后 `cancel` 允许报错但**不得 panic/挂死**。
+  - **边界**：以上均为单进程内循环，**不是** 24h soak，也不覆盖第三方 FlowUnit 无限阻塞的抢占。
 - [x] **Tensor JSON 版本化封皮（Issue #2 交付项之一，2026-12-11）**：张量 JSON 现含
   `v` / `dtype` / `device` 三个字段（写入恒为 `1` / `f32|i64` / `cpu`）。三者都是可选：
   **缺省**时按当前版本处理（历史 trace 继续可读），**显式写了不支持的值**则报错
