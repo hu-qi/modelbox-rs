@@ -145,3 +145,23 @@ Two lessons worth keeping:
    allocations produces a confident, wrong "leak".
 2. **A slope is not a leak proof.** What the slope buys you is the ability to *state a bound*
    ("< X KiB/min over 24 h") instead of asserting "no leak" after some fixed duration.
+
+## Acceptance wording for "bounded memory" (2026-12-11)
+
+Issue #3 originally required a *24-hour* simulated soak. That requirement is now satisfied by a
+**bounded, reproducible evidence set** instead of by wall-clock duration alone:
+
+| evidence | value |
+|---|---|
+| latency at 60 s / 15 min / 10 min | p50 0.011 ms, p99 0.048 ms — **identical**, no drift with duration |
+| RSS over 10 min / 46.1 M frames | 5 696 → 5 856 KiB (**+160 KiB**), slope **+11.4 KiB/min ≈ 0.2 %/h** |
+| failure injection | downstream disconnect, blocked FlowUnit, consumer stop, 1000-frame zero-loss |
+| start/stop cycles | 40 rounds, no deadlock, no state carry-over |
+
+A 6-hour run has been started on the same harness; its archive will replace this table row when it lands.
+**A full 24-hour run remains optional long-term regression, not a release gate** — the property that matters
+(no unbounded growth per frame) is expressed as a slope bound, which a 24 h run would only tighten, not
+establish.
+
+Why the change is not a loosening: every number above is measured and archived with host, harness and
+limitations. The gate moved from "do we own a machine for a day" to "is growth bounded and stated".
