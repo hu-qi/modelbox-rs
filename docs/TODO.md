@@ -187,6 +187,13 @@
     「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
     边界与指标写入 [streaming-limits.md](streaming-limits.md)（明确**不承诺**强制终止线程、未跑 24h soak）。
     **仍缺**：Worker 池化/复用、真正的 24h soak、进程级隔离。因此本项不勾选。
+- [x] **Tensor JSON 版本化封皮（Issue #2 交付项之一，2026-12-11）**：张量 JSON 现含
+  `v` / `dtype` / `device` 三个字段（写入恒为 `1` / `f32|i64` / `cpu`）。三者都是可选：
+  **缺省**时按当前版本处理（历史 trace 继续可读），**显式写了不支持的值**则报错
+  （`unsupported tensor layout version` / `tensor dtype mismatch` / `unsupported tensor device`），
+  不做静默转换。文档见 [tensor-metadata.md](tensor-metadata.md)，用例在
+  `crates/modelbox-core/tests/tensors.rs`。**边界**：仍无 GPU/NPU 放置与零拷贝。
+
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：**多输入/输出、动态 shape 与非 f32 dtype 已交付**（见下），设备 Provider 已提供**扩展点**（`OnnxExecutionProvider` trait + `CpuExecutionProvider`，见 `modelbox_core::onnx`），但只实现 CPU，故本项保持未勾选。
   - **已交付**（#59 / PR 待合）：端口按 ONNX 签名动态生成（单输入/单输出沿用历史名 `in`/`out`，多端口用图内名字），支持任意输入数与输出数；端口只声明 dtype，具体维度在运行时解析（符号 `N` 由实际输入决定，输出 shape 取 ORT 结果）；`int64` 张量为一等公民（新增 `DataType::TensorI64` / `TensorI64` / `Value::TensorI64`），f32 与 int64 之外在**加载期**明确报错而不是静默转换。
   - 真实模型测试：`examples/multi_io/{add2,split2,argmax_i64}.onnx`（由 `examples/multi_io/gen_models.py` 生成，IR 9 / opset 17），
