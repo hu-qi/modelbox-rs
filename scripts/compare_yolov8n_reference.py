@@ -325,10 +325,11 @@ def run_comparison(reference, other, model=None, image=None, reference_dump=None
         shape = (reference.get("raw_output") or {}).get("shape") or []
         if len(shape) == 3 and shape[0] == 1 and shape[2]:
             per_row = int(shape[2])
-            rows = int(shape[1])
+            raw_rows = int(shape[1])   # 注意：不要复用外层变量名 rows（那是检测行列表）
             raw_groups = [
-                {"name": "boxes", "start": 0, "end": min(4, rows) * per_row},
-                {"name": "scores", "start": min(4, rows) * per_row, "end": rows * per_row},
+                {"name": "boxes", "start": 0, "end": min(4, raw_rows) * per_row},
+                {"name": "scores", "start": min(4, raw_rows) * per_row,
+                 "end": raw_rows * per_row},
             ]
         raw_diff = tensor_diff(os.path.join(reference_dump, "raw-output-f32.bin"),
                                os.path.join(trace_dump, "raw-output-f32.bin"),

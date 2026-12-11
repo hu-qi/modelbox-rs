@@ -1,0 +1,301 @@
+{
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/100",
+    "purpose": "把「重采样器差异」与「JPEG 解码差异」分开测量：用无损 PNG 探针隔离重采样器",
+    "host": {
+      "os": "macOS",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "inputs": {
+      "model": "benchmarks/datasets/detection/yolov8n.onnx（经 hf-mirror 镜像下载）",
+      "image": "benchmarks/fixtures/resampler/probe-810x1080.png（自生成、CC0、无损 PNG）",
+      "image_sha256": "f29278c18eb1c6829eb0709b90846b9016bfb7e57b6de6ebda1f6d46867fb02c"
+    },
+    "harness": "python3 scripts/reference_yolov8n.py --model ... --image probe.png --skip-sha --dump-dir ref-dump; MODELBOX_LETTERBOX_RESAMPLER=[unset|opencv_linear] cargo run --release -p modelbox-cli --features onnx -- detect-yolov8 ... --trace-dir rust-trace; python3 scripts/compare_yolov8n_reference.py ..."
+  },
+  "results": {
+    "triangle": {
+      "passed": false,
+      "checks": {
+        "provenance.model_sha256": [
+          "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+          "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+          true
+        ],
+        "provenance.image_sha256": [
+          "f29278c18eb1c6829eb0709b90846b9016bfb7e57b6de6ebda1f6d46867fb02c",
+          "f29278c18eb1c6829eb0709b90846b9016bfb7e57b6de6ebda1f6d46867fb02c",
+          true
+        ],
+        "provenance.image_git_blob": [
+          "fdc90fe96937de9a390e0f7163f8ea40e66e0ade",
+          "fdc90fe96937de9a390e0f7163f8ea40e66e0ade",
+          true
+        ],
+        "postprocess.confidence_threshold": [
+          0.25,
+          0.25,
+          true
+        ],
+        "postprocess.iou_threshold": [
+          0.45,
+          0.45,
+          true
+        ],
+        "letterbox.sample_padding_left": [
+          80,
+          80,
+          true
+        ],
+        "letterbox.sample_padding_top": [
+          0,
+          0,
+          true
+        ],
+        "letterbox.sample_width": [
+          480,
+          480,
+          true
+        ],
+        "letterbox.sample_height": [
+          640,
+          640,
+          true
+        ],
+        "letterbox.gain": [
+          0.0,
+          1e-06,
+          true
+        ],
+        "source_image_width": [
+          810,
+          810,
+          true
+        ],
+        "source_image_height": [
+          1080,
+          1080,
+          true
+        ],
+        "raw_output.shape": [
+          [
+            1,
+            84,
+            8400
+          ],
+          [
+            1,
+            84,
+            8400
+          ],
+          true
+        ],
+        "detection_count": [
+          1,
+          1,
+          true
+        ],
+        "detections.unmatched_reference": [
+          0,
+          0,
+          true
+        ],
+        "detections.unmatched_other": [
+          0,
+          0,
+          true
+        ],
+        "detections.max_box_delta_px": [
+          2.464727,
+          12.0,
+          true
+        ],
+        "detections.max_confidence_delta": [
+          0.052055,
+          0.02,
+          false
+        ],
+        "input_tensor.max_abs": [
+          0.47451,
+          0.02,
+          false
+        ],
+        "raw_output.group_boxes.max_abs": [
+          168.018127,
+          2.0,
+          false
+        ],
+        "raw_output.group_scores.max_abs": [
+          0.191471,
+          0.02,
+          false
+        ],
+        "raw_output.tensor_max_abs": [
+          168.018127,
+          2.0,
+          false
+        ]
+      },
+      "input_p50_abs": 0.0,
+      "input_p99_abs": 0.16862744092941284,
+      "raw_groups": {
+        "boxes": {
+          "count": 33600,
+          "max_abs": 168.01812744140625,
+          "mean_abs": 2.9594582295488743
+        },
+        "scores": {
+          "count": 672000,
+          "max_abs": 0.19147145748138428,
+          "mean_abs": 2.391541110617774e-06
+        }
+      }
+    },
+    "opencv_linear": {
+      "passed": true,
+      "checks": {
+        "provenance.model_sha256": [
+          "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+          "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+          true
+        ],
+        "provenance.image_sha256": [
+          "f29278c18eb1c6829eb0709b90846b9016bfb7e57b6de6ebda1f6d46867fb02c",
+          "f29278c18eb1c6829eb0709b90846b9016bfb7e57b6de6ebda1f6d46867fb02c",
+          true
+        ],
+        "provenance.image_git_blob": [
+          "fdc90fe96937de9a390e0f7163f8ea40e66e0ade",
+          "fdc90fe96937de9a390e0f7163f8ea40e66e0ade",
+          true
+        ],
+        "postprocess.confidence_threshold": [
+          0.25,
+          0.25,
+          true
+        ],
+        "postprocess.iou_threshold": [
+          0.45,
+          0.45,
+          true
+        ],
+        "letterbox.sample_padding_left": [
+          80,
+          80,
+          true
+        ],
+        "letterbox.sample_padding_top": [
+          0,
+          0,
+          true
+        ],
+        "letterbox.sample_width": [
+          480,
+          480,
+          true
+        ],
+        "letterbox.sample_height": [
+          640,
+          640,
+          true
+        ],
+        "letterbox.gain": [
+          0.0,
+          1e-06,
+          true
+        ],
+        "source_image_width": [
+          810,
+          810,
+          true
+        ],
+        "source_image_height": [
+          1080,
+          1080,
+          true
+        ],
+        "raw_output.shape": [
+          [
+            1,
+            84,
+            8400
+          ],
+          [
+            1,
+            84,
+            8400
+          ],
+          true
+        ],
+        "detection_count": [
+          1,
+          1,
+          true
+        ],
+        "detections.unmatched_reference": [
+          0,
+          0,
+          true
+        ],
+        "detections.unmatched_other": [
+          0,
+          0,
+          true
+        ],
+        "detections.max_box_delta_px": [
+          0.004217,
+          12.0,
+          true
+        ],
+        "detections.max_confidence_delta": [
+          0.000466,
+          0.02,
+          true
+        ],
+        "input_tensor.max_abs": [
+          0.003922,
+          0.02,
+          true
+        ],
+        "raw_output.group_boxes.max_abs": [
+          0.587112,
+          2.0,
+          true
+        ],
+        "raw_output.group_scores.max_abs": [
+          0.000562,
+          0.02,
+          true
+        ],
+        "raw_output.tensor_max_abs": [
+          0.587112,
+          2.0,
+          true
+        ]
+      },
+      "input_p50_abs": 0.0,
+      "input_p99_abs": 0.0,
+      "raw_groups": {
+        "boxes": {
+          "count": 33600,
+          "max_abs": 0.5871124267578125,
+          "mean_abs": 0.007327223526579993
+        },
+        "scores": {
+          "count": 672000,
+          "max_abs": 0.0005622804164886475,
+          "mean_abs": 3.971873472134272e-08
+        }
+      }
+    }
+  },
+  "finding": "在**无损 PNG** 探针上，OpenCvLinear 让全部 6 个轴通过（input 0.4745→0.0039、raw boxes 168.0→0.587、raw scores 0.1915→0.00056、box Δ 2.46→0.0042 px、confidence Δ 0.052→0.00047）；Triangle 下 5 个轴失败。因此 **#109 观察到的 raw 残余主要来自 JPEG 解码差异，不是重采样几何问题** —— 用 PNG 隔离后 raw 轴的残余随之消失。要把 bus.jpg 的 raw 轴也压到 2.0 以内，需要对齐 JPEG 解码器（image crate vs libjpeg-turbo），而不是继续调重采样。",
+  "limitations": [
+    "探针图是合成图，不是 bus.jpg；结论是「重采样器差异被修好」，不能直接推出真实照片上的绝对数值。",
+    "detections 只有 1 个（合成图不是自然场景），因此没有覆盖多目标/NMS 竞争。",
+    "仅 macOS arm64；Linux aarch64 的同口径数据见 PR #109 的归档。"
+  ]
+}

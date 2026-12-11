@@ -310,3 +310,30 @@ tolerance:
 
 The overall check is deliberately still reported: grouping adds resolution, it does not replace or relax the
 blanket gate. A change is only "passing" if both the grouped checks and the overall check pass.
+
+## Separating the resampler from the JPEG decoder (lossless PNG probe, macOS arm64)
+
+The 2026-12-11 Linux A/B (PR #109) left one puzzle: with `OpenCvLinear` the input axis dropped to 0.0118
+(passing) but `raw_output` still sat at 9.99 > 2.0, and the author concluded that bit-identical decoding plus
+fixed-point resampling would be required. That conclusion mixed two different error sources.
+
+Using a **lossless PNG** probe (`benchmarks/fixtures/resampler/probe-810x1080.png`, self-generated, CC0) both
+pipelines decode the *same* pixels by construction, so any remaining difference can only come from the
+resampler. Measured on an Apple M4 Mac mini:
+
+| axis | tolerance | Triangle | OpenCvLinear |
+|---|---|---|---|
+| `input_tensor.max_abs` | 0.02 | 0.4745 ❌ | **0.0039 ✅** |
+| `raw_output.group_boxes.max_abs` | 2.0 px | 168.02 ❌ | **0.587 ✅** |
+| `raw_output.group_scores.max_abs` | 0.02 | 0.1915 ❌ | **0.00056 ✅** |
+| `raw_output.tensor_max_abs` | 2.0 | 168.02 ❌ | **0.587 ✅** |
+| `detections.max_box_delta_px` | 12.0 | 2.46 ✅ | **0.0042 ✅** |
+| `detections.max_confidence_delta` | 0.02 | 0.0521 ❌ | **0.00047 ✅** |
+
+**Conclusion:** the resampler mismatch is fully fixed by `Resampler::OpenCvLinear` — with a decoder-neutral
+input, *every* axis passes. The residual seen on `bus.jpg` is therefore a **JPEG decoder** difference
+(`image` crate vs libjpeg-turbo), not a sampling-geometry problem. Reaching the 2.0 px raw tolerance on JPEG
+inputs requires aligning the decoder, not tuning the resampler further.
+
+Archive: `benchmarks/references/2026-12-11-macos-arm64-resampler-probe-png.json`.
+Regenerate the probe with `python3 benchmarks/fixtures/resampler/gen_probe.py --out /tmp/probe.png`.
