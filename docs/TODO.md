@@ -222,7 +222,7 @@
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
   - **已交付**（#60）：`run-memory` 提供分配/释放/重分配次数、活动字节、RSS 与 Linux 峰值 RSS，配合 `scripts/profile_memory.py` 做可复现采样与基线对比，见 [memory-profiling.md](memory-profiling.md)；时序维度见 [runtime-telemetry.md](runtime-telemetry.md)。**仍缺**：独立的输出缓存策略（池化/复用）与统一错误上下文的结构化扩展——本项保持未勾选。
 - [x] **P2-05｜版本/兼容**：原生 Graph JSON Schema `0.1`、legacy DOT/TOML 只读子集 `0.1`、FlowUnit Rust API `0.1` 的版本与稳定级别已在 [versioning.md](versioning.md) 文档化，并通过 `modelbox compatibility --json` 机读输出与 `tests/compatibility.rs` 校验；C ABI 仅为 v0.5 规划（`c_abi_version = null`），**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力（`cpp_abi_binary_compatible = false`）。
-- [ ] **P2-06｜构建/CI 保障**（OTel span 导出由 [#102](https://github.com/hu-qi/modelbox-rs/issues/102) 跟踪）：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
+- [ ] **P2-06｜构建/CI 保障**（OTel span 导出**已交付**：`otel` feature + `run-trace --otel-out`，映射与边界见 [otel-mapping.md](otel-mapping.md)；本项仍不勾选是因为「5/5 job 常态化 + 依赖与许可审核」是持续义务，不是一次性交付）：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
 
 ## P3 — v0.3+ 中长期方向（未开始，不在当前阶段冒称实现）
 

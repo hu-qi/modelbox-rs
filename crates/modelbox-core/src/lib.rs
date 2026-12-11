@@ -44,3 +44,6 @@ pub use stream::{FrameId, StreamFrame, StreamOptions, StreamSession, StreamSumma
 pub use value::{DataType, TensorF32, TensorI64, Value};
 
 pub type Result<T> = std::result::Result<T, FlowError>;
+
+#[cfg(feature = "otel")]
+pub mod otel;

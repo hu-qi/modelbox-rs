@@ -34,6 +34,23 @@ const DEMO: &str = include_str!("../../../examples/hello.json");
 #[cfg(feature = "onnx")]
 const ONNX_GRAPH: &str = include_str!("../../../examples/relu.json");
 
+#[cfg(feature = "otel")]
+fn write_otel_spans(trace: &modelbox_core::TracedRun, path: &str) -> modelbox_core::Result<()> {
+    use std::io::Write;
+
+    use modelbox_core::otel::{spans_from_trace, Exporter, OtlpJsonExporter};
+
+    let spans = spans_from_trace(trace, "run-trace");
+    let file = std::fs::File::create(path)
+        .map_err(|error| modelbox_core::FlowError::Execution(format!("otel-out: {error}")))?;
+    let mut exporter = OtlpJsonExporter::new(std::io::BufWriter::new(file), "modelbox-cli");
+    exporter.export(&spans)?;
+    exporter
+        .into_inner()
+        .flush()
+        .map_err(|error| modelbox_core::FlowError::Execution(format!("otel-out flush: {error}")))
+}
+
 fn usage() -> &'static str {
     "Usage:
   modelbox demo [TEXT ...]
@@ -90,6 +107,18 @@ fn read_graph(path: &str) -> Result<GraphSpec, FlowError> {
 fn execute() -> Result<(), FlowError> {
     let mut args = env::args().skip(1);
     let command = args.next().unwrap_or_default();
+    // Issue #102：`run-trace --otel-out <path>` 把 trace 额外导出为 OTLP/JSON。
+    let mut collected: Vec<String> = args.collect();
+    let mut otel_out: Option<String> = None;
+    if let Some(index) = collected.iter().position(|value| value == "--otel-out") {
+        if index + 1 >= collected.len() {
+            eprintln!("modelbox: --otel-out requires a path");
+            std::process::exit(1);
+        }
+        otel_out = Some(collected.remove(index + 1));
+        collected.remove(index);
+    }
+    let mut args = collected.into_iter();
     if command == "--help" || command == "-h" || command == "help" {
         println!("{}", usage());
         return Ok(());
@@ -229,6 +258,16 @@ fn execute() -> Result<(), FlowError> {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             } else if command == "run-trace" {
                 let result = runtime.run_many_traced(&graph, inputs)?;
+                #[cfg(feature = "otel")]
+                if let Some(path) = otel_out.as_deref() {
+                    write_otel_spans(&result, path)?;
+                }
+                #[cfg(not(feature = "otel"))]
+                if otel_out.is_some() {
+                    return Err(FlowError::Execution(
+                        "--otel-out requires building with --features otel".to_owned(),
+                    ));
+                }
                 println!("{}", serde_json::to_string_pretty(&result)?);
             } else if command == "run-transport" {
                 let result = runtime.run_many_transport_profiled(&graph, inputs)?;
