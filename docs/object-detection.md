@@ -61,7 +61,7 @@ CI uses `scripts/verify-yolov8n-demo.py` to match detections by **class ID and b
 
 ## Pre/post-processing robustness contracts (P1-03)
 
-- **Interpolation**: letterbox resize uses `image::FilterType::Triangle`, an approximation of OpenCV `INTER_LINEAR`. Tests assert deterministic geometry (scaled size, padding, RGB channel order) and never claim pixel-level equality with OpenCV.
+- **Interpolation**: letterbox resize uses `image::FilterType::Triangle`, an approximation of OpenCV `INTER_LINEAR`. Tests assert deterministic geometry (scaled size, padding, RGB channel order) and never claim pixel-level equality with OpenCV. An OpenCV half-pixel-centre bilinear implementation (`Resampler::OpenCvLinear`) is available behind `MODELBOX_LETTERBOX_RESAMPLER=opencv_linear` for same-machine A/B runs; it is not the default yet (see [yolov8n-reference-comparison.md](yolov8n-reference-comparison.md)).
 - **Source-coordinate rounding**: `project_xyxy` keeps f32 source-pixel coordinates and clamps to `[0, source_width] x [0, source_height]`; it does not round or truncate to integers. Degenerate boxes are dropped by the `x2 <= x1 || y2 <= y1` check.
 - **Letterbox odd padding**: `pad_left`/`pad_top` use integer floor of `(640 - scaled) / 2`, so an odd remainder leaves one extra pixel on the right/bottom, matching the `round(dw - 0.1)` behavior used by Ultralytics.
 - **COCO80**: `class_id` is a direct index into the fixed 80-entry label table defined in `yolo_infer.rs` (0=person … 79=toothbrush).

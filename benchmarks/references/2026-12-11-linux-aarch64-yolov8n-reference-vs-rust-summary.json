@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "kind": "yolov8n-same-host-resampler-ab-summary",
+  "date": "2026-12-11",
+  "issue": 100,
+  "host": {
+    "os": "Linux 5.10.0-182.0.0.95.r3706_293.hce2.aarch64 (EulerOS base kernel)",
+    "arch": "aarch64",
+    "cpu": "HiSilicon Kunpeng 920 v200 (QEMU virt-6.2), 4 vCPU",
+    "glibc": "2.34",
+    "rustc": "1.100.1",
+    "python": "3.12.13",
+    "numpy": "2.5.5",
+    "opencv": "5.1.0",
+    "onnxruntime": "1.32.0",
+    "onnxruntime_note": "both sides execute the same ONNX Runtime 1.32.0 CPU build; the Rust side links the pip wheel's libonnxruntime.so dynamically (ORT_LIB_LOCATION + ORT_PREFER_DYNAMIC_LINK=1)"
+  },
+  "pinned_inputs": {
+    "model_sha256": "190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d",
+    "image_sha256": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63",
+    "image_git_blob": "40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe",
+    "model_source": "hf-mirror.com (huggingface.co unreachable), SHA256 verified",
+    "image_source": "raw.githubusercontent.com (ultralytics/assets), git blob verified"
+  },
+  "commands": {
+    "reference": "python3 scripts/reference_yolov8n.py --model yolov8n.onnx --image bus.jpg --out ref.json --dump-dir ref-dump",
+    "rust_triangle": "cargo run --release -p modelbox-cli --features onnx -- detect-yolov8 yolov8n.onnx bus.jpg 0.25 0.45 --trace-dir trace-tri",
+    "rust_opencv": "MODELBOX_LETTERBOX_RESAMPLER=opencv_linear cargo run --release -p modelbox-cli --features onnx -- detect-yolov8 yolov8n.onnx bus.jpg 0.25 0.45 --trace-dir trace-cv",
+    "compare": "python3 scripts/compare_yolov8n_reference.py --reference ref.json --trace <trace>/trace.json --reference-dump ref-dump --trace-dump <trace> --worst-pixels 5",
+    "golden": "python3 scripts/verify-yolov8n-demo.py <detect-output.json>"
+  },
+  "axes": {
+    "input_tensor.max_abs": {
+      "triangle": 0.3254902046173811,
+      "opencv_linear": 0.011764734983444214,
+      "tolerance": 0.02
+    },
+    "input_tensor.distribution": {
+      "triangle": {
+        "max": 0.32549020648002625,
+        "p99": 0.10196080803871155,
+        "p90": 0.03529411554336548,
+        "p50": 0.003921568393707275,
+        "fraction_over_0_02": 0.17048990885416668,
+        "differing_elements": 696243,
+        "elements": 1228800
+      },
+      "opencv_linear": {
+        "max": 0.011764734983444214,
+        "p99": 0.003921568393707275,
+        "p90": 0.003921568393707275,
+        "p50": 0.0,
+        "fraction_over_0_02": 0.0,
+        "differing_elements": 189445,
+        "elements": 1228800
+      }
+    },
+    "raw_output.tensor_max_abs": {
+      "triangle": 84.05487060546875,
+      "opencv_linear": 9.989852905273438,
+      "tolerance": 2.0
+    },
+    "detections.max_box_delta_px": {
+      "triangle": 10.386078834533691,
+      "opencv_linear": 0.4896430969238281,
+      "tolerance": 12.0
+    },
+    "detections.max_confidence_delta": {
+      "triangle": 0.008823394775390625,
+      "opencv_linear": 0.0024801790714263916,
+      "tolerance": 0.02
+    },
+    "verdict": {
+      "triangle": false,
+      "opencv_linear": false
+    }
+  },
+  "five_box_golden": {
+    "golden": "benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-bus-observed.json",
+    "triangle": {
+      "passed": true,
+      "max_box_delta_px": 0.0001220703125,
+      "max_confidence_delta": 1.0728836059570312e-06
+    },
+    "opencv_linear": {
+      "passed": false,
+      "failure": "bus box drift 10.544 px > 8 px",
+      "bus_bottom_px": {
+        "golden": 777.5858764648438,
+        "opencv_linear": 767.0415649414062
+      }
+    }
+  },
+  "residual_decomposition": {
+    "input_max_abs_u8_levels": 3,
+    "cv2_8u_fixed_point_vs_float_bilinear_same_decode": {
+      "max_abs": 0.003921598,
+      "u8_levels": 1
+    },
+    "rust_image_jpeg_decode_vs_libjpeg_turbo": {
+      "max_channel_delta_u8": 3,
+      "pixels_differing": 80236,
+      "pixels_total": 874800,
+      "levels_histogram": {
+        "0": 794564,
+        "1": 34106,
+        "2": 45983,
+        "3": 147
+      }
+    },
+    "raw_amplification_control": {
+      "note": "numpy float bilinear on the OpenCV-decoded image (max input diff 1 u8 level) still yields raw tensor max abs 11.08 px",
+      "raw_tensor_max_abs": 11.083984,
+      "raw_box_max_abs": 11.083984,
+      "raw_score_max_abs": 0.011348367
+    },
+    "conclusion": "the residual is dominated by JPEG decoder LSB differences and by raw-tensor amplification of any 1-LSB input difference; the raw_output.tensor_max_abs <= 2.0 axis is only reachable with bit-exact decode+resize"
+  }
+}
