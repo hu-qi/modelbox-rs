@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use image::{imageops::FilterType, RgbImage};
+use image::{imageops::FilterType, Rgb, RgbImage};
 use modelbox_core::{FlowError, GraphSpec, OnnxCpuFlowUnit, Runtime, TensorF32, Value};
 use serde_json::json;
 
@@ -110,7 +110,112 @@ pub(crate) struct Letterbox {
     scaled_height: u32,
 }
 
+/// 重采样实现选择。
+///
+/// `Triangle` 是历史默认（`image` crate 的三角滤波）；`OpenCvLinear` 按 OpenCV
+/// `INTER_LINEAR` 的**半像素中心**约定实现，用于对齐 Ultralytics 参考管线（P1-01）。
+/// 两者在锐利边缘上差异显著（实测输入张量 max abs 0.3255，见
+/// `docs/yolov8n-reference-comparison.md`），因此切换默认值必须先重跑同机对照。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Resampler {
+    Triangle,
+    OpenCvLinear,
+}
+
+/// OpenCV `resize(..., INTER_LINEAR)` 的双线性实现（单通道平面）。
+///
+/// 映射：`fx = (dx + 0.5) * scale - 0.5`，`sx = floor(fx)`，`ax = fx - sx`，
+/// 边界按 OpenCV 的复制行为钳制到 `[0, src-1]`（`sx+1` 同样钳制）。这正是与
+/// `image` crate 卷积式重采样的关键差异：后者在缩小时使用覆盖式核，采样格点不同。
+fn resize_bilinear_opencv(
+    src: &[f32],
+    src_w: usize,
+    src_h: usize,
+    dst_w: usize,
+    dst_h: usize,
+) -> Vec<f32> {
+    let mut out = vec![0.0_f32; dst_w * dst_h];
+    let scale_x = src_w as f64 / dst_w as f64;
+    let scale_y = src_h as f64 / dst_h as f64;
+    for dy in 0..dst_h {
+        let fy = (dy as f64 + 0.5) * scale_y - 0.5;
+        let sy0 = fy.floor();
+        let ay = (fy - sy0) as f32;
+        let sy0 = sy0.max(0.0) as usize;
+        let sy0 = sy0.min(src_h - 1);
+        let sy1 = (sy0 + 1).min(src_h - 1);
+        for dx in 0..dst_w {
+            let fx = (dx as f64 + 0.5) * scale_x - 0.5;
+            let sx0 = fx.floor();
+            let ax = (fx - sx0) as f32;
+            let sx0 = sx0.max(0.0) as usize;
+            let sx0 = sx0.min(src_w - 1);
+            let sx1 = (sx0 + 1).min(src_w - 1);
+            let top = src[sy0 * src_w + sx0] * (1.0 - ax) + src[sy0 * src_w + sx1] * ax;
+            let bottom = src[sy1 * src_w + sx0] * (1.0 - ax) + src[sy1 * src_w + sx1] * ax;
+            out[dy * dst_w + dx] = top * (1.0 - ay) + bottom * ay;
+        }
+    }
+    out
+}
+
+fn resize_rgb(rgb: &RgbImage, width: u32, height: u32, resampler: Resampler) -> RgbImage {
+    match resampler {
+        Resampler::Triangle => image::imageops::resize(rgb, width, height, FilterType::Triangle),
+        Resampler::OpenCvLinear => {
+            let (src_w, src_h) = (rgb.width() as usize, rgb.height() as usize);
+            let (dst_w, dst_h) = (width as usize, height as usize);
+            let mut planes: [Vec<f32>; 3] = [
+                Vec::with_capacity(src_w * src_h),
+                Vec::with_capacity(src_w * src_h),
+                Vec::with_capacity(src_w * src_h),
+            ];
+            for y in 0..src_h {
+                for x in 0..src_w {
+                    let pixel = rgb.get_pixel(x as u32, y as u32);
+                    for channel in 0..3 {
+                        planes[channel].push(f32::from(pixel[channel]));
+                    }
+                }
+            }
+            let scaled: Vec<Vec<f32>> = planes
+                .iter()
+                .map(|plane| resize_bilinear_opencv(plane, src_w, src_h, dst_w, dst_h))
+                .collect();
+            let mut out = RgbImage::new(width, height);
+            for y in 0..dst_h {
+                for x in 0..dst_w {
+                    let index = y * dst_w + x;
+                    let pixel = Rgb([
+                        scaled[0][index].round().clamp(0.0, 255.0) as u8,
+                        scaled[1][index].round().clamp(0.0, 255.0) as u8,
+                        scaled[2][index].round().clamp(0.0, 255.0) as u8,
+                    ]);
+                    out.put_pixel(x as u32, y as u32, pixel);
+                }
+            }
+            out
+        }
+    }
+}
+
+/// 生产入口：默认 `Triangle`（历史行为），可用环境变量 `MODELBOX_LETTERBOX_RESAMPLER` 切到
+/// `opencv_linear` 做同机 A/B（P1-01 对齐验证需要真实数据集，切换默认值必须先重跑对照）。
 pub(crate) fn letterbox(rgb: &RgbImage) -> modelbox_core::Result<(TensorF32, Letterbox)> {
+    letterbox_with(rgb, selected_resampler())
+}
+
+pub(crate) fn selected_resampler() -> Resampler {
+    match std::env::var("MODELBOX_LETTERBOX_RESAMPLER").as_deref() {
+        Ok("opencv_linear") | Ok("opencv") => Resampler::OpenCvLinear,
+        _ => Resampler::Triangle,
+    }
+}
+
+pub(crate) fn letterbox_with(
+    rgb: &RgbImage,
+    resampler: Resampler,
+) -> modelbox_core::Result<(TensorF32, Letterbox)> {
     let (w, h) = rgb.dimensions();
     if w == 0 || h == 0 || w > 8192 || h > 8192 {
         return Err(invalid("source image dimensions must be 1..=8192"));
@@ -122,8 +227,8 @@ pub(crate) fn letterbox(rgb: &RgbImage) -> modelbox_core::Result<(TensorF32, Let
     let pad_top = (SIDE - scaled_height) / 2;
 
     // For an approximate Ultralytics/cv2 INTER_LINEAR preprocessing match,
-    // resize with triangular filtering and preserve centered 114 RGB padding.
-    let resized = image::imageops::resize(rgb, scaled_width, scaled_height, FilterType::Triangle);
+    // resize and preserve centered 114 RGB padding.
+    let resized = resize_rgb(rgb, scaled_width, scaled_height, resampler);
     let mut chw = vec![114.0_f32 / 255.0; 3 * PIXELS];
     for (x, y, pixel) in resized.enumerate_pixels() {
         let offset = (y + pad_top) as usize * SIDE as usize + (x + pad_left) as usize;
@@ -436,6 +541,79 @@ mod tests {
     // ---- Issue #53 (P1-03)：前后处理鲁棒性补充用例 ----
     // 既有用例已覆盖：非方形 / 奇数边长 / 极端长宽比 / 通道与 padding / 坐标裁剪 / 阈值边界 /
     // 空输出 / IoU 边界 / 退化框。这里补三类此前缺失的异常路径。
+
+    // ---- P1-01：OpenCV INTER_LINEAR 半像素约定的实现与自检 ----
+    // 这些用例用手算值固定映射公式；真实图像上的对照（与 Python/OpenCV 参考管线）
+    // 需要数据集，见 docs/yolov8n-reference-comparison.md 的同机报告。
+
+    #[test]
+    fn opencv_linear_uses_half_pixel_centre_convention() {
+        // 源宽 3 → 目标宽 2：scale = 1.5
+        //   dx=0 → fx = 0.5*1.5-0.5 = 0.25 → 0.75*0 + 0.25*10 = 2.5
+        //   dx=1 → fx = 1.5*1.5-0.5 = 1.75 → 0.25*10 + 0.75*20 = 17.5
+        let src = [0.0_f32, 10.0, 20.0];
+        let out = super::resize_bilinear_opencv(&src, 3, 1, 2, 1);
+        assert_eq!(out.len(), 2);
+        assert!((out[0] - 2.5).abs() < 1e-6, "dx=0 got {}", out[0]);
+        assert!((out[1] - 17.5).abs() < 1e-6, "dx=1 got {}", out[1]);
+    }
+
+    #[test]
+    fn opencv_linear_keeps_identity_and_clamps_edges() {
+        // 同尺寸 → 恒等（映射退化为 fx = dx）
+        let src: Vec<f32> = (0..4).map(|i| i as f32).collect();
+        let out = super::resize_bilinear_opencv(&src, 2, 2, 2, 2);
+        assert_eq!(out, src);
+        // 放大时边缘必须钳制（不越界、不 panic）
+        let out = super::resize_bilinear_opencv(&[7.0_f32], 1, 1, 4, 4);
+        assert_eq!(out, vec![7.0_f32; 16]);
+    }
+
+    #[test]
+    fn opencv_linear_differs_from_triangle_on_step_edge() {
+        // 半像素约定 vs 覆盖式卷积：在阶跃边缘上两者必然不同，这正是 P1-01 的差异来源。
+        let mut img = RgbImage::new(4, 1);
+        img.put_pixel(0, 0, Rgb([0, 0, 0]));
+        img.put_pixel(1, 0, Rgb([0, 0, 0]));
+        img.put_pixel(2, 0, Rgb([255, 255, 255]));
+        img.put_pixel(3, 0, Rgb([255, 255, 255]));
+        let triangle = super::resize_rgb(&img, 2, 1, super::Resampler::Triangle);
+        let opencv = super::resize_rgb(&img, 2, 1, super::Resampler::OpenCvLinear);
+        assert_ne!(
+            (triangle.get_pixel(0, 0)[0], triangle.get_pixel(1, 0)[0]),
+            (opencv.get_pixel(0, 0)[0], opencv.get_pixel(1, 0)[0]),
+            "two resamplers must not agree on a step edge"
+        );
+        // 半像素约定：4 → 2 时 fx = 0.5 与 2.5，即纯取样（不混合）
+        assert_eq!(opencv.get_pixel(0, 0)[0], 0);
+        assert_eq!(opencv.get_pixel(1, 0)[0], 255);
+        // 同一输入下 `image` crate 的三角滤波给出 (36, 219)：缩小时它按覆盖面积加权，
+        // 而 OpenCV 的半像素双线性只取最近两点，这就是 P1-01 输入差 0.3255 的来源。
+        assert_eq!(
+            (triangle.get_pixel(0, 0)[0], triangle.get_pixel(1, 0)[0]),
+            (36, 219)
+        );
+    }
+
+    #[test]
+    fn letterbox_with_opencv_resampler_matches_geometry_of_default() {
+        // 两种重采样必须给出**相同的几何**（gain/pad/scaled），只有像素值不同。
+        let mut img = RgbImage::new(3, 2);
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            *pixel = Rgb([(x * 40) as u8, (y * 80) as u8, 128]);
+        }
+        let (a, ga) = super::letterbox_with(&img, super::Resampler::Triangle).unwrap();
+        let (b, gb) = super::letterbox_with(&img, super::Resampler::OpenCvLinear).unwrap();
+        assert_eq!(a.shape(), b.shape());
+        assert_eq!(ga.gain, gb.gain);
+        assert_eq!((ga.pad_left, ga.pad_top), (gb.pad_left, gb.pad_top));
+        assert_eq!(
+            (ga.scaled_width, ga.scaled_height),
+            (gb.scaled_width, gb.scaled_height)
+        );
+        // 内容像素不应完全相同（否则说明重采样没生效）
+        assert_ne!(a.data(), b.data());
+    }
 
     #[test]
     fn letterbox_accepts_max_supported_side_and_rejects_beyond() {

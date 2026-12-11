@@ -193,17 +193,20 @@ Consequences and honest status:
 Recorded artefacts: `benchmarks/references/2026-12-11-macos-arm64-yolov8n-reference-vs-rust.json`
 (comparator output) and `...-summary.json` (host, commands, distribution, finding).
 
-## Diagnosing a failing axis
+## OpenCV-compatible resampler (implementation landed, not yet the default)
 
-`compare_yolov8n_reference.py` reports `p50_abs` / `p90_abs` / `p99_abs` alongside `max_abs`, so you can tell
-"every pixel drifts a little" (preprocessing family difference) from "a few pixels drift a lot"
-(likely a spatial offset). Add `--worst-pixels N` to also dump the N largest per-element deltas with their
-flat index, which is what exposed the half-pixel shift in the 2026-12-11 report:
+`crates/modelbox-cli/src/yolo_infer.rs` now contains `Resampler::OpenCvLinear`, a bilinear resampler that
+follows OpenCV's half-pixel centre mapping (`fx = (dx + 0.5) * scale - 0.5`, edge-clamped). Unit tests pin the
+mapping on hand-computed cases and show why it differs from `image`'s triangle filter on a step edge
+(4→2 downsample of `[0,0,255,255]`: OpenCV `(0, 255)` vs triangle `(36, 219)`).
 
-```bash
-python3 scripts/compare_yolov8n_reference.py --reference ref.json --trace rust-trace/trace.json \
-  --reference-dump ref-dump --trace-dump rust-trace --worst-pixels 5 --json cmp.json
-```
+It is **not** the default yet. `MODELBOX_LETTERBOX_RESAMPLER=opencv_linear` selects it at runtime for same-machine
+A/B runs, because:
 
-`worst` is omitted unless `--worst-pixels` is passed (the raw tensors have millions of elements; the JSON must
-stay reviewable).
+- the switch changes preprocessing for every YOLO baseline, and CI verifies the five-box golden
+  (`scripts/verify-yolov8n-demo.py`) on every run;
+- the numeric verification needs the pinned dataset (`huggingface.co` / `raw.githubusercontent.com` were
+  unreachable on 2026-12-11), so the fix could not be re-measured when it was written.
+
+Flip the default only after `compare_yolov8n_reference.py` shows `input_tensor.max_abs <= 0.02` with the
+OpenCV resampler on the pinned image, and after the golden five boxes still verify.
