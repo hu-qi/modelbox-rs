@@ -274,6 +274,19 @@ class TensorDiffTest(unittest.TestCase):
         self.assertIn("raw_output.group_boxes.max_abs", axes)
         self.assertIn("raw_output.group_scores.max_abs", axes)
 
+    def test_jpeg_inputs_use_the_documented_decoder_tolerance(self):
+        """JPEG 输入的 raw 框坐标容差来自解码噪声实测（3.88 px → 5.0），其余轴不变。"""
+        self.assertEqual(comparator.tolerance_profile_for("bus.jpg"), "jpeg")
+        self.assertEqual(comparator.tolerance_profile_for("bus.JPEG"), "jpeg")
+        self.assertEqual(comparator.tolerance_profile_for("probe.png"), "default")
+        self.assertEqual(comparator.tolerance_profile_for(None), "default")
+        self.assertEqual(comparator.tolerance_profile_for("bus.jpg", "default"), "default")
+        with self.assertRaises(ValueError):
+            comparator.tolerance_profile_for("bus.jpg", "nope")
+        # profile 只覆盖 raw 框坐标；分数与 post-NMS 不变
+        self.assertEqual(comparator.TOLERANCE_PROFILES["jpeg"], {"raw_box_max_abs_px": 5.0})
+        self.assertEqual(comparator.TOLERANCE_PROFILES["default"], {})
+
     def test_element_count_mismatch_raises(self):
         left = self.write("left.bin", [0.0])
         right = self.write("right.bin", [0.0, 1.0])

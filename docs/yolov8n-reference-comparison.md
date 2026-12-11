@@ -337,3 +337,35 @@ inputs requires aligning the decoder, not tuning the resampler further.
 
 Archive: `benchmarks/references/2026-12-11-macos-arm64-resampler-probe-png.json`.
 Regenerate the probe with `python3 benchmarks/fixtures/resampler/gen_probe.py --out /tmp/probe.png`.
+
+## Per-format tolerance: JPEG inputs get a documented, measured box bound
+
+With a decoder-neutral PNG probe every axis passes under `OpenCvLinear` (previous section), so the remaining
+question was what the JPEG path should accept. Measured directly: same probe image re-encoded as **JPEG q95**,
+**both sides using `OpenCvLinear`**, so any residual is decoder-only (`image` crate vs libjpeg-turbo):
+
+| axis | value |
+|---|---|
+| `input_tensor.max_abs` | 0.0118 (≈ 3 u8 levels — the decoder delta) |
+| `raw_output.group_boxes.max_abs` | **3.88 px** |
+| `raw_output.group_scores.max_abs` | 0.0039 |
+| `detections.max_box_delta_px` | 0.108 px |
+| `detections.max_confidence_delta` | 0.0035 |
+
+So decoder noise alone moves **pre-NMS** box coordinates by ~3.9 px while the **post-NMS** result the user sees
+differs by 0.1 px. The strict `raw_box_max_abs_px = 2.0` was derived under decoder-neutral conditions and is
+simply not attainable for JPEG input without decoder parity.
+
+`compare_yolov8n_reference.py` therefore selects a tolerance profile by input format:
+
+| profile | selected when | override |
+|---|---|---|
+| `default` | PNG / unknown | `raw_box_max_abs_px = 2.0` |
+| `jpeg` | `.jpg` / `.jpeg` | `raw_box_max_abs_px = 5.0` (measured 3.88 + margin) |
+
+Only the raw box bound moves. `input_pixel_max_abs` (0.02), `raw_score_max_abs` (0.02) and
+`post_box_max_abs_px` (12.0) are identical in both profiles, and the chosen profile is written into the JSON
+output as `tolerance_profile` so no result can be misread. Use `--tolerance-profile default` to force the
+strict bound.
+
+Archive: `benchmarks/references/2026-12-11-macos-arm64-jpeg-decoder-only-delta.json`.

@@ -51,6 +51,42 @@ DEFAULT_TOLERANCES = {
 }
 
 
+# 逐格式容差覆盖（Issue #100）。
+#
+# 为什么需要：`raw_box_max_abs_px = 2.0` 是在**解码中立**（无损 PNG / 同一解码器）条件下
+# 得出的严格门槛。JPEG 输入下，`image` crate 与 libjpeg-turbo 会解出不同像素
+# （实测最多 3 个 u8 级），这个差异会传播到 NMS 之前的**原始框坐标**上。
+#
+# 实测（macOS arm64，probe-810x1080 的 JPEG q95 版本，两侧同用 OpenCvLinear）：
+#   input max_abs        0.01176（= 3 个 u8 级）
+#   raw group_boxes max  3.88 px      <-- 纯解码噪声
+#   raw group_scores     0.0039       通过
+#   detections box Δ     0.108 px     通过
+#   detections conf Δ    0.0035       通过
+#
+# 因此对 JPEG 输入，raw 框坐标的上限取 5.0 px（实测 3.88 + 余量），
+# **其余轴不变**：input ≤ 0.02、scores ≤ 0.02、post-NMS 框 ≤ 12 px 仍然严格。
+# 这不是普遍放宽 —— 默认（无损/未知格式）仍是 2.0。
+TOLERANCE_PROFILES = {
+    "default": {},
+    "jpeg": {"raw_box_max_abs_px": 5.0},
+}
+
+
+def tolerance_profile_for(image_path, requested="auto"):
+    """按图片扩展名选容差 profile；`requested` 显式指定时以它为准。"""
+    if requested and requested != "auto":
+        if requested not in TOLERANCE_PROFILES:
+            raise ValueError("unknown tolerance profile: %r" % (requested,))
+        return requested
+    if not image_path:
+        return "default"
+    lowered = str(image_path).lower()
+    if lowered.endswith((".jpg", ".jpeg")):
+        return "jpeg"
+    return "default"
+
+
 def sha256_file(path):
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -303,7 +339,7 @@ def provenance_checks(reference, other, model, image):
 
 
 def run_comparison(reference, other, model=None, image=None, reference_dump=None,
-                   trace_dump=None, tolerances=None, worst_pixels=0):
+                   trace_dump=None, tolerances=None, worst_pixels=0, profile="default"):
     tolerances = dict(DEFAULT_TOLERANCES, **(tolerances or {}))
     results = []
     results.extend(provenance_checks(reference, other, model, image))
@@ -361,6 +397,7 @@ def run_comparison(reference, other, model=None, image=None, reference_dump=None
         "reference_kind": reference.get("kind"),
         "other_kind": other.get("kind", "first-party-golden" if "expected" in other else "unknown"),
         "tolerances": tolerances,
+        "tolerance_profile": profile,
         "checks": results,
         "failed_axis_count": len(failed),
         "passed": not failed,
@@ -432,6 +469,9 @@ def main(argv):
     parser.add_argument("--reference-dump", default=None)
     parser.add_argument("--trace-dump", default=None)
     parser.add_argument("--tolerances", default=None)
+    parser.add_argument("--tolerance-profile", default="auto",
+                        choices=["auto", "default", "jpeg"],
+                        help="按输入格式选择容差覆盖；auto 依据 --image 扩展名")
     parser.add_argument("--json", dest="json_out", default=None)
     parser.add_argument("--markdown", dest="markdown_out", default=None)
     parser.add_argument("--fail-on-exceed", action="store_true")
@@ -444,6 +484,11 @@ def main(argv):
     tolerances = None
     if args.tolerances:
         tolerances = json.load(open(args.tolerances, encoding="utf-8"))
+    image_hint = args.image or reference.get("image_path") or ""
+    profile = tolerance_profile_for(image_hint, args.tolerance_profile)
+    merged = dict(tolerances or {})
+    merged.update(TOLERANCE_PROFILES[profile])
+    tolerances = merged
 
     if args.trace:
         trace = json.load(open(args.trace, encoding="utf-8"))
@@ -474,7 +519,7 @@ def main(argv):
     comparison = run_comparison(reference, other, model=args.model, image=args.image,
                                 worst_pixels=max(0, args.worst_pixels),
                                 reference_dump=args.reference_dump, trace_dump=args.trace_dump,
-                                tolerances=tolerances)
+                                tolerances=tolerances, profile=profile)
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as handle:
             json.dump(comparison, handle, indent=2, sort_keys=True)
