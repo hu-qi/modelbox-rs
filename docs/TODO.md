@@ -209,8 +209,8 @@
     全部池线程（无 detached thread）。**池化 Runtime 一次只跑一个 run**：并发/重入的池化调用立即返回明确错误
     （任务通道与线程数均按单个 run 的节点数界定），需要并行负载时一线程一 Runtime。等价性/背压/失败与 panic/
     回落/启停回收/并发拒绝用例见 `crates/modelbox-core/tests/worker_pool.rs`，设计边界见
-    [worker-pool.md](worker-pool.md)；同机 Release A/B（3 次取中位，空算子 identity，**仅 Linux aarch64 归档**，
-    macOS 归档待补）见
+    [worker-pool.md](worker-pool.md)；同机 Release A/B（3 次取中位，空算子 identity，Linux aarch64 与 **macOS arm64** 均已归档）
+    见
     [2026-12-11-linux-aarch64-worker-pool-ab.json](../benchmarks/baselines/2026-12-11-linux-aarch64-worker-pool-ab.json)。
     **边界**：只消除有限批次每 run 的 thread spawn 开销；**不**抢占 `process()` 内阻塞、不做跨进程隔离，
     也不覆盖流式会话的 worker 生命周期。
