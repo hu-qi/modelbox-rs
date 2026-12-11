@@ -1,0 +1,88 @@
+{
+  "benchmark": "pool_decision",
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/101",
+    "purpose": "Bound what a worker pool could save: per-run thread spawn/join cost vs graph width",
+    "host": {
+      "os": "macOS",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "harness": "cargo build --release -p modelbox-core --example pool_decision && ./target/release/examples/pool_decision 101 10",
+    "arms": "A: Runtime::run_plan (one thread per node per run) | B: Runtime::run_single_frame (no worker threads)",
+    "graph": "linear chain of empty identity nodes: node count = chain + 2 (source + output)"
+  },
+  "summary": {
+    "runs": 3,
+    "nodes": [
+      3,
+      7,
+      15
+    ],
+    "run_plan_p50_ms": [
+      [
+        0.039417,
+        0.030292,
+        0.021875
+      ],
+      [
+        0.08675,
+        0.064375,
+        0.041125
+      ],
+      [
+        0.149375,
+        0.14375,
+        0.150875
+      ]
+    ],
+    "run_single_frame_p50_ms": [
+      [
+        0.002,
+        0.001667,
+        0.001542
+      ],
+      [
+        0.002417,
+        0.002291,
+        0.001875
+      ],
+      [
+        0.003084,
+        0.00325,
+        0.003333
+      ]
+    ],
+    "p50_delta_ms": [
+      [
+        0.0374,
+        0.0286,
+        0.0203
+      ],
+      [
+        0.0843,
+        0.0621,
+        0.0393
+      ],
+      [
+        0.1463,
+        0.1405,
+        0.1475
+      ]
+    ],
+    "delta_us_per_node": [
+      9.6,
+      8.8,
+      9.7
+    ],
+    "finding": "Per-run thread spawn/join + channel creation costs roughly 6-12 microseconds per node, consistently across 3/7/15-node graphs. That is the entire headroom a pool could recover for one run: ~0.02 ms at 3 nodes, ~0.08 ms at 7, ~0.15 ms at 15.",
+    "decision": "Do not implement pooling on speculation. For model-bound runs (30 ms frame) a 15-node graph saves <0.5%. For high-frequency single-frame calls, run_single_frame already removes the spawn entirely (0.002-0.003 ms). Streaming sessions already keep workers alive for the session lifetime. Re-open only with a workload that shows the spawn share is material."
+  },
+  "limitations": [
+    "Empty operators: measures thread/channel lifecycle only, not any work.",
+    "Linear chains only; fan-out/fan-in graphs spawn the same number of threads but different channel counts.",
+    "Single machine, single process, no CPU contention."
+  ]
+}
