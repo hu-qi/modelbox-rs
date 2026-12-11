@@ -87,3 +87,18 @@ Limits that still stand:
 - The operator is trivial, so this measures transport/queue overhead, not model latency.
 - A third-party FlowUnit blocking inside `process()` still cannot be preempted; only cooperative
   cancellation is guaranteed.
+
+## Lifecycle stress (start/stop loops)
+
+`crates/modelbox-core/tests/stream_lifecycle_stress.rs` covers the "repeated start/stop, no deadlock" part of
+P2-02:
+
+- 40 rounds of `open_stream → ingest 8 frames → read 1 frame → cancel`; each round asserts the summary counts
+  only its own ingress and completes under 10 s (a deadlock fails the test instead of hanging silently);
+- frame ids are **re-assigned from the same base in every new session** and never carry over. Observed base is
+  `1`; the test asserts strict monotonicity plus cross-round equality instead of pinning the base value;
+- repeated `finish` is idempotent (same summary, no double counting);
+- `cancel` after `finish` may report an error but must not panic or block.
+
+Still out of scope: worker pooling/reuse, a 24 h soak, and process-level isolation of a FlowUnit that blocks
+inside `process()`.
