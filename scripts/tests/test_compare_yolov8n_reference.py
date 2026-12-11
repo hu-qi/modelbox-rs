@@ -204,6 +204,42 @@ class TensorDiffTest(unittest.TestCase):
         # 默认不输出，避免大张量把 JSON 撑爆
         self.assertNotIn("worst", comparator.tensor_diff(left, right))
 
+    def test_groups_split_boxes_from_scores(self):
+        """raw 输出是 [1, 4+80, 8400]：框坐标与分数是两种量纲，必须分开报。"""
+        # 4 行 × 2 列：行 0..3 是框，行 4..5 是分数
+        per_row = 2
+        rows = 6
+        left = [0.0] * (per_row * rows)
+        right = [0.0] * (per_row * rows)
+        right[0] = 9.0          # box 区一个 9 px 的偏差
+        right[4 * per_row] = 0.01  # score 区一个 0.01 的偏差
+        left_path = self.write("g_left.bin", left)
+        right_path = self.write("g_right.bin", right)
+        diff = comparator.tensor_diff(
+            left_path, right_path,
+            groups=[
+                {"name": "boxes", "start": 0, "end": 4 * per_row},
+                {"name": "scores", "start": 4 * per_row, "end": rows * per_row},
+            ],
+        )
+        groups = diff["groups"]
+        self.assertAlmostEqual(groups["boxes"]["max_abs"], 9.0, places=6)
+        self.assertAlmostEqual(groups["scores"]["max_abs"], 0.01, places=6)
+        self.assertEqual(groups["boxes"]["elements"], [0, 8])
+        self.assertEqual(groups["scores"]["elements"], [8, 12])
+        # 整体 max 被框区主导 —— 这正是「不分组的 max 会误导」的证据
+        self.assertAlmostEqual(diff["max_abs"], 9.0, places=6)
+
+    def test_group_bounds_are_clamped_to_the_tensor(self):
+        left_path = self.write("c_left.bin", [0.0, 1.0])
+        right_path = self.write("c_right.bin", [0.0, 2.0])
+        diff = comparator.tensor_diff(
+            left_path, right_path,
+            groups=[{"name": "all", "start": 0, "end": 999}],
+        )
+        self.assertEqual(diff["groups"]["all"]["count"], 2)
+        self.assertAlmostEqual(diff["groups"]["all"]["max_abs"], 1.0, places=6)
+
     def test_element_count_mismatch_raises(self):
         left = self.write("left.bin", [0.0])
         right = self.write("right.bin", [0.0, 1.0])
