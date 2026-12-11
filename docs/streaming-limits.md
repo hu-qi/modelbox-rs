@@ -102,3 +102,14 @@ P2-02:
 
 Still out of scope: worker pooling/reuse, a 24 h soak, and process-level isolation of a FlowUnit that blocks
 inside `process()`.
+
+### 15-minute soak (2026-12-11)
+
+Same harness, 900 s, ingress/egress 16/16, empty operator: **70,536,389 frames, 78.4k frames/s,
+0 ingest/receive errors, 0 lost frames**, end-to-end p50 0.011 ms / p95 0.022 ms / p99 0.048 ms,
+max 13.8 ms (single outlier). Archive:
+`benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-15m.json`.
+
+p50 and p99 are **identical to the 60 s run** (0.011 / 0.048 ms), which is the interesting part: latency
+did not drift over 15× the duration. That still does **not** make this a 24 h soak — it is 15 minutes,
+one session, one trivial operator, and no process-level memory-growth sampling was captured.
