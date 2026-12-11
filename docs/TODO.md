@@ -150,6 +150,21 @@
     通过 `MODELBOX_LETTERBOX_RESAMPLER=opencv_linear` 可在运行时 A/B。
     **默认仍是 Triangle**，因为切换会影响 CI 的五框 golden，且本轮数据集域不可达、无法重跑数值对照。
     切换门槛：`input_tensor.max_abs <= 0.02` 且五框 golden 仍通过。本项**保持未勾选**。
+  - **同机 A/B 已完成（2026-12-11，Linux aarch64 Kunpeng 920 / glibc 2.34 / OpenCV 5.1.0 / ONNX Runtime 1.32.0，
+    Rust 侧动态链接同一 ORT 构建）**：钉死数据集经 `hf-mirror.com` 镜像回退并 SHA 校验（模型 SHA256、图像 git blob 均一致）。
+    - `Triangle`：`input_tensor.max_abs = 0.325490`（17.049% 像素超差）、`raw_output.tensor_max_abs = 84.0549`，
+      `detections.max_box_delta_px = 10.3861`，五框 golden **通过**（0.0001 px）。
+    - `OpenCvLinear`（`MODELBOX_LETTERBOX_RESAMPLER=opencv_linear`）：**`input_tensor.max_abs = 0.011765`（超差像素 0%，
+      轴通过）**、`detections.max_box_delta_px = 0.4896`、`detections.max_confidence_delta = 0.002480`；
+      但 `raw_output.tensor_max_abs = 9.9899`（> 2.0）且五框 golden **失败**（bus 10.544 px > 8 px）。
+    - 残差归因（不放宽容差）：输入残余仅 3 个 u8 级，其中 1 级来自 cv2 8U 定点 vs 浮点双线性（同解码），
+      2 级来自 JPEG 解码差异（`image` crate vs libjpeg-turbo，874 800 像素中 80 236 个不同，最大 3 级）。
+      控制实验：用更接近的预处理（OpenCV 解码 + 浮点双线性，输入最大差仅 1 级）仍得 raw 11.08 px，
+      说明 `raw_output.tensor_max_abs ≤ 2.0` 只有位级一致解码 + 位级 cv2 定点重采样才可能达标。
+    - 结论：**默认值未切换**（两项门槛均未满足，且都不是重采样缺陷）：raw 轴需重新界定口径（改用分组统计/显式例外），
+      五框 golden 需先按 OpenCV 对齐预处理重定基线。归档见
+      `benchmarks/references/2026-12-11-linux-aarch64-yolov8n-reference-vs-rust-{triangle,opencv-linear}.{json,md}`
+      与 `...-summary.json`；详细分析见 `docs/yolov8n-reference-comparison.md`。
 
 - [x] **P1-02｜带标注的数据集与 mAP**
   - 选择许可和再分发范围清楚的标注子集；校验下载 SHA、类别映射、图像数、标注格式。

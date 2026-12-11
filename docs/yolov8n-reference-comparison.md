@@ -2,7 +2,10 @@
 
 Status: toolchain, comparator and CI job landed for `docs/TODO.md` P1-01. This
 document records what is compared, the measured numbers on the pinned fixture,
-and the limits of the claim.
+and the limits of the claim. The OpenCV-compatible resampler was A/B-tested on
+the pinned fixture on 2026-12-11: the input axis now passes (0.0118 vs 0.02) but
+the default flip stays blocked by the raw-tensor axis and the Triangle-era
+five-box golden — see "Same-machine A/B on the pinned dataset" at the end.
 
 ## What this is (and is not)
 
@@ -27,6 +30,7 @@ and the limits of the claim.
 | item | value |
 | --- | --- |
 | model | `https://huggingface.co/webml/yolov8n/resolve/main/onnx/yolov8n.onnx` |
+| model mirror (identical SHA256) | `https://hf-mirror.com/webml/yolov8n/resolve/main/onnx/yolov8n.onnx` |
 | model SHA256 | `190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d` |
 | image | `https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg` |
 | image Git blob | `40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe` |
@@ -210,3 +214,80 @@ A/B runs, because:
 
 Flip the default only after `compare_yolov8n_reference.py` shows `input_tensor.max_abs <= 0.02` with the
 OpenCV resampler on the pinned image, and after the golden five boxes still verify.
+
+## Same-machine A/B on the pinned dataset (2026-12-11, Linux aarch64)
+
+The pinned dataset was fetched and SHA-verified (`scripts/fetch-yolov8n-demo.sh`, official
+`huggingface.co` unreachable → `hf-mirror.com` mirror, identical SHA256), then both resamplers
+were run against the same reference on one host:
+
+| item | value |
+| --- | --- |
+| host | Linux 5.10.0-182 aarch64 (EulerOS kernel), glibc 2.34, HiSilicon Kunpeng 920 v200 (QEMU virt-6.2), 4 vCPU |
+| tools | Python 3.12.13, numpy 2.5.5, OpenCV 5.1.0, ONNX Runtime 1.32.0 (CPUExecutionProvider), rustc 1.100.1 |
+| ONNX Runtime symmetry | both sides execute the **same** 1.32.0 CPU build: the Rust `ort` side links the pip wheel's `libonnxruntime.so` (`ORT_LIB_LOCATION` + `ORT_PREFER_DYNAMIC_LINK=1`) |
+| commands | `reference_yolov8n.py --dump-dir ref-dump`; `detect-yolov8 ... --trace-dir trace-{tri,cv}` with and without `MODELBOX_LETTERBOX_RESAMPLER=opencv_linear`; `compare_yolov8n_reference.py --worst-pixels 5` |
+
+### Per-axis result (tolerances unchanged)
+
+| axis | tolerance | Triangle (default) | OpenCvLinear | verdict (OpenCvLinear) |
+| --- | --- | --- | --- | --- |
+| `input_tensor.max_abs` | 0.02 | 0.325490 | **0.011765** | **pass** |
+| input pixels over tolerance | 0 | 17.049 % | **0.0000 %** | pass |
+| input diff p99 / p90 / p50 | – | 0.101961 / 0.035294 / 0.003922 | 0.003922 / 0.003922 / 0.000000 | – |
+| `raw_output.tensor_max_abs` | 2.0 | 84.0549 | 9.9899 | **fail** |
+| `detections.max_box_delta_px` | 12.0 | 10.3861 | 0.4896 | pass |
+| `detections.max_confidence_delta` | 0.02 | 0.008823 | 0.002480 | pass |
+| detection count / classes | exact | 5/5 | 5/5 | pass |
+| five-box golden (`verify-yolov8n-demo.py`) | ±8 px / ±0.03 | pass (0.0001 px) | **fail** (bus 10.544 px) | **fail** |
+
+So the OpenCV resampler removes the structural half-pixel error: the input axis goes from
+17 % of pixels breaching tolerance to **none**, and post-NMS boxes move from 10.39 px to 0.49 px
+against the independent reference. Two gates still block the default flip.
+
+### Why `raw_output.tensor_max_abs` cannot pass on this fixture
+
+The remaining input difference is exactly **3 u8 levels** (0.011765 = 3/255), and it decomposes
+into two non-resampler causes measured directly:
+
+1. **1 level** from OpenCV's 8-bit fixed-point `INTER_LINEAR` versus a float bilinear evaluation of
+   the *same* decoded image (max abs 0.00392, i.e. one level).
+2. **2 more levels** from the JPEG decoder: decoding `bus.jpg` with the Rust `image` crate versus
+   OpenCV's libjpeg-turbo differs on 80 236 of 874 800 pixels (1 level on 34 106, 2 levels on
+   45 983, 3 levels on 147 pixels; max channel delta 3).
+
+Raw-tensor amplification dwarfs the input tolerance: feeding an even *closer* preprocessing
+(numpy float bilinear on the OpenCV-decoded image, max input diff **1** u8 level) through the same
+graph still yields `raw_output.tensor_max_abs = 11.08` px. The 2.0 px bound over all 705 600
+elements is therefore reachable only with bit-identical JPEG decode **and** bit-identical cv2
+fixed-point resize — not with any valid independent implementation. The worst raw elements are
+`w`/`h` regressors at anchors that are not detections (e.g. channel 2 anchor 7338:
+ref 99.94 vs Rust 89.95); every selected detection agrees to ≤0.49 px.
+
+### Why the five-box golden fails with the OpenCV resampler
+
+The archived golden (`benchmarks/baselines/2026-10-11-macos-arm64-yolov8n-bus-observed.json`) was
+produced **by the Triangle implementation**. On the bus, the OpenCV-aligned preprocessing picks the
+near-tied anchor 8169 (bottom edge 767.04) while the golden carries 8189-era 777.59 — the 10.54 px
+drift is the documented near-tied-anchor flip, not a regression in box geometry.
+
+### Consequence
+
+The default stays `Triangle` in this round. Both remaining gates are **data/decision** changes, not
+resampler defects, and neither is a tolerance relaxation:
+
+- the raw-tensor axis needs re-scoping (e.g. box/score group statistics instead of a global max, or
+  a documented exception when preprocessors are not bit-identical), and
+- the five-box golden needs re-baselining on the OpenCV-aligned preprocessing before the switch is
+  meaningful.
+
+No tolerance in `DEFAULT_TOLERANCES` or in `verify-yolov8n-demo.py` was changed.
+
+Recorded artefacts: `benchmarks/references/2026-12-11-linux-aarch64-yolov8n-reference-vs-rust-{triangle,opencv-linear}.{json,md}`
+and `...-summary.json` (host, commands, distribution, residual decomposition).
+
+Reproduction note for hosts whose toolchain cannot link the prebuilt ORT archive (its symbols need a
+newer libstdc++ than EulerOS's GCC 10.3 provides): link the Python wheel's runtime dynamically with
+`ORT_LIB_LOCATION=<dir containing libonnxruntime.so + libonnxruntime.so.1>` and
+`ORT_PREFER_DYNAMIC_LINK=1` (plus `LD_LIBRARY_PATH` at run time). That is also what makes the two
+sides share one ONNX Runtime build in this report.

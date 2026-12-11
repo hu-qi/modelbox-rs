@@ -13,7 +13,7 @@ functions stay importable by the dependency-free unit test suite.
 Pinned inputs (verified unless --skip-sha is given):
   model  sha256  190ba5f1e61411a001683e349d6b2cdb0804c0dc67a5e34cd8ff6fd00ee54b4d
   image  git blob 40eaaf5c330d0c498fbe1dcacf9bb8bf566797fe
-  image  sha256  8e2f5d3d4f7e0b8b0f0c6a2a5cde3d0a4b7f4a2c9f6d1e8b3a5c7d9e0f1a2b3c4
+  image  sha256  c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63
 """
 
 import argparse
