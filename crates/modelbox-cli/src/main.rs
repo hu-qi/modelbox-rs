@@ -24,6 +24,7 @@ mod mnist_eval;
 mod mnist_idx;
 #[cfg(feature = "onnx")]
 mod mnist_png;
+mod otel_bridge;
 #[cfg(feature = "onnx")]
 mod yolo_infer;
 mod yolo_post;
@@ -43,10 +44,10 @@ fn usage() -> &'static str {
   modelbox compatibility --json
   modelbox run <graph.json> <TEXT>
   modelbox run-value <graph.json> <typed-value.json>
-  modelbox run-profile <graph.json> <TEXT>
-  modelbox run-trace <graph.json> <TEXT>
-  modelbox run-transport <graph.json> <TEXT>
-  modelbox run-edges <graph.json> <TEXT>
+  modelbox run-profile <graph.json> <TEXT> [--otel [--otel-endpoint <URL>]]
+  modelbox run-trace <graph.json> <TEXT> [--otel [--otel-endpoint <URL>]]
+  modelbox run-transport <graph.json> <TEXT> [--otel [--otel-endpoint <URL>]]
+  modelbox run-edges <graph.json> <TEXT> [--otel [--otel-endpoint <URL>]]
   modelbox run-memory <graph.json> <TEXT ...>   (requires --features mem-profile)
   modelbox run-batch <graph.json> <TEXT ...>
   modelbox infer <model.onnx> <tensor.json>   (requires --features onnx)
@@ -63,6 +64,9 @@ fn usage() -> &'static str {
   modelbox bench-detect-yolov8 <yolov8n.onnx> <image.jpg|png> [iterations] [warmup]   (requires --features onnx)
   modelbox bench-compare-yolov8 <yolov8n.onnx> <image.jpg|png> [rounds] [warmup]   (requires --features onnx)
   modelbox bench-transport-yolov8 <image.jpg|png> [rounds] [warmup]   (requires --features onnx)
+
+OpenTelemetry span export is opt-in: --otel needs a binary built with --features otel
+(OTLP/HTTP endpoint defaults to $OTEL_EXPORTER_OTLP_ENDPOINT or http://localhost:4318).
 
 Text examples use core.input; ONNX inference is an opt-in feature.
 Graph JSON is the native v0.1 CLI format; Studio supports a strict legacy DOT/TOML CPU-text import subset via the local bridge."
@@ -210,32 +214,43 @@ fn execute() -> Result<(), FlowError> {
             println!("{}", serde_json::to_string_pretty(&result)?);
         }
         "run" | "run-batch" | "run-profile" | "run-trace" | "run-transport" | "run-edges" => {
-            let path = args
+            let (otel, positional) = otel_bridge::OtelArgs::parse(args.collect())?;
+            if otel.enabled && !otel_bridge::is_telemetry_command(&command) {
+                return Err(FlowError::Execution(format!(
+                    "--otel is only supported by {} (see docs/otel-mapping.md)",
+                    otel_bridge::TELEMETRY_COMMANDS
+                )));
+            }
+            let mut positional = positional.into_iter();
+            let path = positional
                 .next()
                 .ok_or_else(|| FlowError::Execution(usage().to_owned()))?;
-            let inputs: Vec<_> = args.map(Value::Text).collect();
-            if (command == "run"
-                || command == "run-profile"
-                || command == "run-trace"
-                || command == "run-transport"
-                || command == "run-edges")
-                && inputs.len() != 1
-            {
+            let inputs: Vec<_> = positional.map(Value::Text).collect();
+            if otel_bridge::is_telemetry_command(&command) && inputs.len() != 1 {
+                return Err(FlowError::Execution(usage().to_owned()));
+            }
+            if command == "run" && inputs.len() != 1 {
                 return Err(FlowError::Execution(usage().to_owned()));
             }
             let graph = read_graph(&path)?;
+            // Span export happens after the result is printed, so the JSON on
+            // stdout never depends on a reachable collector.
             if command == "run-profile" {
                 let result = runtime.run_many_profiled(&graph, inputs)?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                otel_bridge::export_profiled(&otel, &graph.name, &result);
             } else if command == "run-trace" {
                 let result = runtime.run_many_traced(&graph, inputs)?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                otel_bridge::export_traced(&otel, &graph.name, &result);
             } else if command == "run-transport" {
                 let result = runtime.run_many_transport_profiled(&graph, inputs)?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                otel_bridge::export_transport(&otel, &graph.name, &result);
             } else if command == "run-edges" {
                 let result = runtime.run_many_edge_traced(&graph, inputs)?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
+                otel_bridge::export_edges(&otel, &graph.name, &result);
             } else {
                 let result = runtime.run_many(&graph, inputs)?;
                 println!("{}", serde_json::to_string_pretty(&result)?);
