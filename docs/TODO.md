@@ -131,7 +131,7 @@
 
 ## P1 — 独立推理正确性与检测精度
 
-- [ ] **P1-01｜独立 reference 推理对照**
+- [ ] **P1-01｜独立 reference 推理对照**（复核与切换默认值由 [#100](https://github.com/hu-qi/modelbox-rs/issues/100) 跟踪）
   - 固定相同 SHA256 的 YOLOv8n ONNX、同一真实照片、RGB/CHW/255、原始 810×1080 画布与 resize/letterbox 参数。
   - 使用独立的 Python/Ultralytics 或参考工具链，分别固定**原始 ONNX logits/boxes**和**post-NMS class/score/原图 xyxy**；清楚说明若双方共用 ORT，它只是独立前后处理实现，**不是独立 ONNX 内核算子 oracle**。
   - 鉴于当前 Rust `image::FilterType::Triangle` 与 OpenCV `INTER_LINEAR` 可能存在差异，需要做像素级输入误差与 box/score 容差分析，不能默认逐元素相等。
@@ -181,7 +181,7 @@
 ## P2 — Runtime / FlowUnit 真正产品化
 
 - [x] **P2-01｜流式 API**：`Runtime::open_stream` 提供可持续 ingest 的 `StreamSession`——bounded ingress/egress（队列满即向上游回压）、会话分配的 frame ID（同一帧在所有终端端口一致）、显式 `finish`/`close`/`cancel` 生命周期与协作式取消。持续 ingest 端到端、取消/停止生命周期、ingress 与 egress 两级背压均有集成用例。**边界**：仍为单源静态 DAG，无窗口 join/多源；第三方 FlowUnit 阻塞在 `process` 内部不可强制终止，worker 隔离与池化属 P2-02；会话不承诺长期运行的资源回收。
-- [ ] **P2-02｜Worker 生命周期与资源回收**：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
+- [ ] **P2-02｜Worker 生命周期与资源回收**（池化设计/实现由 [#101](https://github.com/hu-qi/modelbox-rs/issues/101) 跟踪）：可选 Worker 复用或池化；验证长期运行、丢帧、下游断开、异常中止、循环启停、无死锁；第三方 FlowUnit 的无限阻塞需要隔离策略，不能承诺进程内强制取消。
   - **进展（Issue #3 / 2026-12-11）**：失败注入与压缩 soak 已落地 ——
     `tests/stream_failure_injection.rs` 覆盖「下游断连」「消费者停止读取后 finish 不死锁」
     「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
@@ -217,7 +217,7 @@
 - [ ] **P2-04｜内存与可观测性**：分配次数、常驻内存、输出缓存、Worker/Channel 各阶段时序、结构化 Trace、错误上下文和可复现的 CI/本机 profiling。
   - **已交付**（#60）：`run-memory` 提供分配/释放/重分配次数、活动字节、RSS 与 Linux 峰值 RSS，配合 `scripts/profile_memory.py` 做可复现采样与基线对比，见 [memory-profiling.md](memory-profiling.md)；时序维度见 [runtime-telemetry.md](runtime-telemetry.md)。**仍缺**：独立的输出缓存策略（池化/复用）与统一错误上下文的结构化扩展——本项保持未勾选。
 - [x] **P2-05｜版本/兼容**：原生 Graph JSON Schema `0.1`、legacy DOT/TOML 只读子集 `0.1`、FlowUnit Rust API `0.1` 的版本与稳定级别已在 [versioning.md](versioning.md) 文档化，并通过 `modelbox compatibility --json` 机读输出与 `tests/compatibility.rs` 校验；C ABI 仅为 v0.5 规划（`c_abi_version = null`），**当前不具备**原 ModelBox C++ ABI/plugin 二进制兼容能力（`cpp_abi_binary_compatible = false`）。
-- [ ] **P2-06｜构建/CI 保障**：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
+- [ ] **P2-06｜构建/CI 保障**（OTel span 导出由 [#102](https://github.com/hu-qi/modelbox-rs/issues/102) 跟踪）：继续保持 Ubuntu/macOS/Windows Core Job 与 Linux/native Apple Silicon ONNX Job **5/5**；单独保护 Release smoke、Rustfmt、Clippy、测试，留存测量基线；审核依赖变更和第三方许可。
 
 ## P3 — v0.3+ 中长期方向（未开始，不在当前阶段冒称实现）
 
@@ -254,3 +254,12 @@
 4. 对每项优化保留负例测试与数值等价对照；区分 **smoke / 数值回归 / 独立 accuracy / 性能 / 稳态吞吐**。
 5. 不要将 `cargo Finished in …` 的编译耗时当推理延迟，不要把 `1000/mean` 当摄像头 FPS。
 6. 本项目仍是 **CPU-first Rust 原型**，目标是逐步实现可交付的数据流 AI Runtime；不是已与原 C++ ModelBox 全功能或 ABI 等价的替代品。
+
+## 伞形 issue 与 TODO 的对应（2026-12-11）
+
+| 伞形 issue | 已交付 | 仍在 TODO 的缺口 | 跟进 issue |
+|---|---|---|---|
+| #2 ONNX CPU 后端 + 类型化 Tensor | 版本化封皮、多 IO/动态 shape/int64、分类示例、延迟/吞吐/RSS | 独立参考一致性（P1-01） | [#100](https://github.com/hu-qi/modelbox-rs/issues/100) |
+| #3 流式 ingress/egress + 生命周期 | 有界流会话、取消/背压、失败注入、循环启停、trace/计时 | Worker 池化（P2-02）、OTel 导出（P2-06） | [#101](https://github.com/hu-qi/modelbox-rs/issues/101)、[#102](https://github.com/hu-qi/modelbox-rs/issues/102) |
+| #4 RKNN / RK3588 | —（全部需真机） | 全部 | 硬件待办，暂不拆 |
+
