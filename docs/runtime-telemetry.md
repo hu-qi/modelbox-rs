@@ -112,3 +112,11 @@ Additivity rules (authoritative):
 3. Trace events cover `process_owned` only — **never subtract** them from end-to-end latency to claim
    "scheduler overhead".
 4. Cold-start components are measured before warmup — **never add** them to warmed-stage latency.
+
+## Optional OpenTelemetry export
+
+The same measurements can be projected onto OpenTelemetry spans and exported over OTLP/HTTP by the
+opt-in `otel` feature (`modelbox run-profile|run-trace|run-transport|run-edges --otel`). Default builds
+stay free of any `opentelemetry*` dependency and of export overhead. Span names, attributes, timestamp
+reconstruction and the per-span "cannot infer" statements are documented in
+[otel-mapping.md](otel-mapping.md); the additivity rules above remain the authority.
