@@ -15,6 +15,39 @@ serde_json = "1"
 [features]
 default = []
 onnx = ["dep:ort"]
+# Optional OpenTelemetry span export (docs/otel-mapping.md). Default builds stay
+# free of the `opentelemetry*` crates: every dependency below is `dep:` gated.
+otel = [
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+    "dep:futures-executor",
+]
+
+# OTLP/HTTP protobuf exporter driven from synchronous code: no async runtime is
+# pulled in. Versions are pinned exactly (same precedent as `ort`/`image`).
+[dependencies.opentelemetry]
+version = "=0.33.1"
+optional = true
+default-features = false
+features = ["trace"]
+
+[dependencies.opentelemetry_sdk]
+version = "=0.33.1"
+optional = true
+default-features = false
+features = ["trace"]
+
+[dependencies.opentelemetry-otlp]
+version = "=0.33.1"
+optional = true
+default-features = false
+features = ["http-proto", "reqwest-blocking-client", "trace"]
+
+[dependencies.futures-executor]
+version = "0.3"
+optional = true
+default-features = false
 
 [dependencies.ort]
 version = "=2.0.0-rc.13"
