@@ -122,3 +122,55 @@ fn tensor_output_owned_path_checks_types() {
         .unwrap_err();
     assert!(error.to_string().contains("tensor_f32"));
 }
+
+// ---- Issue #2：版本化 Tensor 元数据（v / dtype / device） ----
+
+#[test]
+fn legacy_tensor_json_without_envelope_still_parses() {
+    // 旧格式（无 v/dtype/device）必须继续可读，否则历史 trace 全部失效
+    let legacy = r#"{"shape":[2],"data":[1.0,2.0]}"#;
+    let tensor: TensorF32 = serde_json::from_str(legacy).expect("legacy json");
+    assert_eq!(tensor.shape(), &[2]);
+    assert_eq!(tensor.data(), &[1.0, 2.0]);
+
+    let legacy_i64 = r#"{"shape":[2],"data":[1,2]}"#;
+    let tensor_i64: modelbox_core::TensorI64 =
+        serde_json::from_str(legacy_i64).expect("legacy i64");
+    assert_eq!(tensor_i64.data(), &[1, 2]);
+}
+
+#[test]
+fn tensor_json_serializes_layout_version_dtype_and_device() {
+    let tensor = TensorF32::new(vec![1], vec![0.5]).unwrap();
+    let json = serde_json::to_value(&tensor).unwrap();
+    assert_eq!(json["v"], serde_json::json!(1));
+    assert_eq!(json["dtype"], "f32");
+    assert_eq!(json["device"], "cpu");
+
+    let tensor_i64 = modelbox_core::TensorI64::new(vec![1], vec![7]).unwrap();
+    let json = serde_json::to_value(&tensor_i64).unwrap();
+    assert_eq!(json["v"], serde_json::json!(1));
+    assert_eq!(json["dtype"], "i64");
+    assert_eq!(json["device"], "cpu");
+    let back: modelbox_core::TensorI64 = serde_json::from_value(json).unwrap();
+    assert_eq!(back, tensor_i64);
+}
+
+#[test]
+fn unsupported_envelope_values_are_rejected_with_reason() {
+    let bad = r#"{"v":2,"dtype":"f32","device":"cpu","shape":[1],"data":[1.0]}"#;
+    let error = serde_json::from_str::<TensorF32>(bad).expect_err("v2 must be rejected");
+    assert!(error.to_string().contains("layout version"), "{error}");
+
+    let bad = r#"{"v":1,"dtype":"i64","device":"cpu","shape":[1],"data":[1.0]}"#;
+    let error = serde_json::from_str::<TensorF32>(bad).expect_err("dtype mismatch");
+    assert!(error.to_string().contains("dtype mismatch"), "{error}");
+
+    let bad = r#"{"v":1,"dtype":"f32","device":"gpu","shape":[1],"data":[1.0]}"#;
+    let error = serde_json::from_str::<TensorF32>(bad).expect_err("gpu must be rejected");
+    assert!(error.to_string().contains("device"), "{error}");
+
+    let bad = r#"{"v":1,"dtype":"f32","device":"cpu","shape":[1],"data":[1]}"#;
+    let error = serde_json::from_str::<modelbox_core::TensorI64>(bad).expect_err("i64 as f32");
+    assert!(error.to_string().contains("dtype mismatch"), "{error}");
+}
