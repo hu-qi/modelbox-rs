@@ -202,6 +202,11 @@
     「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
     边界与指标写入 [streaming-limits.md](streaming-limits.md)（明确**不承诺**强制终止线程、未跑 24h soak）。
     **仍缺**：真正的 24h soak、进程级隔离。因此本项不勾选。
+    **进展（2026-12-12）**：6 小时 soak 已跑完并归档
+    （`benchmarks/baselines/2026-12-12-macos-arm64-stream-soak-6h-rss.json`）：
+    21,600 s / **1,682,951,869 帧** / 0 错误，RSS 5,728 → 5,312 KiB（**−416 KiB**，斜率 −1.6 KiB/min），
+    p50/p99 与 60 s/15 min/10 min 三次运行完全一致（0.011/0.047 ms）。
+    结论从「缓慢增长的有界」升级为**「多小时运行内存持平」**；24h 仍作为可选长期回归，不是发布门槛。
   - **可选 Worker 池化（2026-12-11，Issue #101）**：新增 `Runtime::with_worker_pool(capacity)` +
     `run_plan_pooled` / `run_many_pooled`；固定容量线程池跨 run 复用，默认 `run`/`run_plan` 路径不变、可回滚。
     每次 run 重建 run-scoped 上下文（captures/cancelled/errors），沿用 `plan.queue_capacity` 有界边通道；
