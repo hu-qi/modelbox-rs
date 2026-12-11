@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, SendTimeoutError, Sender};
@@ -21,6 +23,7 @@ pub struct RunResult {
 #[derive(Default)]
 pub struct Runtime {
     registry: FlowRegistry,
+    pool: Option<WorkerPool>,
 }
 
 #[derive(Clone)]
@@ -257,6 +260,110 @@ pub(crate) fn remember_error(errors: &FirstError, cancelled: &AtomicBool, error:
         *guard = Some(error);
     }
     cancelled.store(true, Ordering::Release);
+}
+
+/// Number of live worker-pool threads owned by this process.
+///
+/// Diagnostic counter for tests and teardown checks. Pool threads are joined
+/// when their [`Runtime`] is dropped, so this returns to its previous value
+/// after shutdown. Normal library users do not need to call it.
+pub fn worker_pool_live_threads() -> usize {
+    LIVE_POOL_THREADS.load(Ordering::SeqCst)
+}
+
+static LIVE_POOL_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+type PoolTask = Box<dyn FnOnce() + Send + 'static>;
+
+struct PoolThreadGuard;
+
+impl Drop for PoolThreadGuard {
+    fn drop(&mut self) {
+        LIVE_POOL_THREADS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Fixed-size, cross-run reusable OS thread pool.
+///
+/// The pool only reuses threads. Every run still builds its own worker-scoped
+/// context (captures, cancellation flag, first-error slot, bounded edge
+/// channels), so no mutable run state is shared between invocations. Tasks are
+/// delivered through a bounded channel sized to the pool capacity; callers only
+/// use the pool when its capacity is at least the graph node count, so enqueueing
+/// never starves a node that another pool thread is about to run.
+struct WorkerPool {
+    capacity: usize,
+    sender: Mutex<Option<Sender<PoolTask>>>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl WorkerPool {
+    fn new(capacity: usize) -> Self {
+        let capacity = capacity.max(1);
+        let (sender, receiver) = bounded::<PoolTask>(capacity);
+        let mut workers = Vec::with_capacity(capacity);
+        for _ in 0..capacity {
+            LIVE_POOL_THREADS.fetch_add(1, Ordering::SeqCst);
+            let receiver = receiver.clone();
+            let spawned = std::thread::Builder::new()
+                .name("modelbox-worker-pool".to_owned())
+                .spawn(move || {
+                    let _guard = PoolThreadGuard;
+                    while let Ok(task) = receiver.recv() {
+                        // A task records its own node/panic outcome; the outer
+                        // catch keeps a misbehaving task from killing the pool.
+                        let _ = catch_unwind(AssertUnwindSafe(task));
+                    }
+                });
+            match spawned {
+                Ok(handle) => workers.push(handle),
+                Err(error) => {
+                    LIVE_POOL_THREADS.fetch_sub(1, Ordering::SeqCst);
+                    panic!("failed to spawn worker pool thread: {error}");
+                }
+            }
+        }
+        Self {
+            capacity,
+            sender: Mutex::new(Some(sender)),
+            workers: Mutex::new(workers),
+        }
+    }
+
+    fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    fn submit(&self, task: PoolTask) -> Result<()> {
+        let sender = self
+            .sender
+            .lock()
+            .expect("worker pool mutex poisoned")
+            .clone();
+        match sender {
+            Some(sender) => sender
+                .send(task)
+                .map_err(|_| FlowError::Execution("worker pool is shut down".to_owned())),
+            None => Err(FlowError::Execution("worker pool is shut down".to_owned())),
+        }
+    }
+}
+
+impl Drop for WorkerPool {
+    fn drop(&mut self) {
+        // Closing the task channel makes every idle worker exit its recv loop.
+        drop(
+            self.sender
+                .lock()
+                .expect("worker pool mutex poisoned")
+                .take(),
+        );
+        let workers =
+            std::mem::take(&mut *self.workers.lock().expect("worker pool mutex poisoned"));
+        for worker in workers {
+            let _ = worker.join();
+        }
+    }
 }
 
 fn receive(
@@ -664,9 +771,42 @@ pub(crate) fn wire_channels(plan: &ExecutionPlan) -> (Inbound, Outbound) {
     (inbound, outbound)
 }
 
+#[derive(Default)]
+struct RunInstruments {
+    profile: Option<ProfileStore>,
+    trace: Option<TraceStore>,
+    transport: Option<TransportStore>,
+    edge_store: Option<EdgeStore>,
+}
+
 impl Runtime {
     pub fn new(registry: FlowRegistry) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            pool: None,
+        }
+    }
+
+    /// Create a runtime backed by a fixed-size, cross-run reusable worker pool.
+    ///
+    /// This is strictly opt-in: `Runtime::new` / `Runtime::default` keep using
+    /// the original per-run scoped thread pipeline. Register custom units through
+    /// [`Runtime::registry_mut`] before compiling.
+    ///
+    /// Pooled runs only use the pool when `capacity` is at least the compiled
+    /// graph's node count. Otherwise they transparently fall back to the scoped
+    /// thread path to avoid starving a bounded edge whose consumer has no free
+    /// pool thread.
+    pub fn with_worker_pool(capacity: usize) -> Self {
+        Self {
+            registry: FlowRegistry::default(),
+            pool: Some(WorkerPool::new(capacity)),
+        }
+    }
+
+    /// Configured worker-pool capacity, or `None` for the default runtime.
+    pub fn worker_pool_capacity(&self) -> Option<usize> {
+        self.pool.as_ref().map(WorkerPool::capacity)
     }
 
     pub fn registry_mut(&mut self) -> &mut FlowRegistry {
@@ -698,13 +838,29 @@ impl Runtime {
         self.run_plan(&plan, values)
     }
 
+    /// Opt-in pooled equivalent of [`Runtime::run_many`].
+    ///
+    /// Falls back to the default scoped thread path when this runtime has no
+    /// worker pool or when the pool is smaller than the compiled graph.
+    pub fn run_many_pooled(&self, spec: &GraphSpec, values: Vec<Value>) -> Result<RunResult> {
+        let plan = self.compile(spec)?;
+        self.run_plan_pooled(&plan, values)
+    }
+
     /// Opt-in FlowUnit process timing. Does not include input waits, dispatch,
     /// source forwarding, thread setup, or scheduling overhead.
     pub fn run_many_profiled(&self, spec: &GraphSpec, values: Vec<Value>) -> Result<ProfiledRun> {
         let plan = self.compile(spec)?;
         let store: ProfileStore = Arc::new(Mutex::new(BTreeMap::new()));
-        let result =
-            self.run_plan_inner(&plan, values, Some(Arc::clone(&store)), None, None, None)?;
+        let result = self.run_plan_inner(
+            &plan,
+            values,
+            RunInstruments {
+                profile: Some(Arc::clone(&store)),
+                ..RunInstruments::default()
+            },
+            None,
+        )?;
         let node_process = store.lock().expect("profile mutex poisoned").clone();
         Ok(ProfiledRun {
             result,
@@ -720,8 +876,15 @@ impl Runtime {
             origin: Instant::now(),
             buffer: Mutex::new(TraceBuffer::default()),
         });
-        let result =
-            self.run_plan_inner(&plan, values, None, Some(Arc::clone(&trace)), None, None)?;
+        let result = self.run_plan_inner(
+            &plan,
+            values,
+            RunInstruments {
+                trace: Some(Arc::clone(&trace)),
+                ..RunInstruments::default()
+            },
+            None,
+        )?;
         let buffer = trace.buffer.lock().expect("trace mutex poisoned");
         let mut events = buffer.events.clone();
         events.sort_by(|a, b| {
@@ -748,8 +911,15 @@ impl Runtime {
     ) -> Result<TransportProfiledRun> {
         let plan = self.compile(spec)?;
         let store: TransportStore = Arc::new(Mutex::new(BTreeMap::new()));
-        let result =
-            self.run_plan_inner(&plan, values, None, None, Some(Arc::clone(&store)), None)?;
+        let result = self.run_plan_inner(
+            &plan,
+            values,
+            RunInstruments {
+                transport: Some(Arc::clone(&store)),
+                ..RunInstruments::default()
+            },
+            None,
+        )?;
         let node_transport = store.lock().expect("transport mutex poisoned").clone();
         Ok(TransportProfiledRun {
             result,
@@ -794,10 +964,11 @@ impl Runtime {
         let result = self.run_plan_inner(
             &plan,
             values,
+            RunInstruments {
+                edge_store: Some(Arc::clone(&collector)),
+                ..RunInstruments::default()
+            },
             None,
-            None,
-            None,
-            Some(Arc::clone(&collector)),
         )?;
         let buffer = collector.buffer.lock().expect("edge mutex poisoned");
         let mut deliveries = buffer.deliveries.clone();
@@ -817,7 +988,23 @@ impl Runtime {
     }
 
     pub fn run_plan(&self, plan: &ExecutionPlan, values: Vec<Value>) -> Result<RunResult> {
-        self.run_plan_inner(plan, values, None, None, None, None)
+        self.run_plan_inner(plan, values, RunInstruments::default(), None)
+    }
+
+    /// Opt-in pooled equivalent of [`Runtime::run_plan`].
+    ///
+    /// Reuses the runtime's fixed-size worker pool instead of spawning one thread
+    /// per node. Produces the same outputs, node-scoped errors, bounded-channel
+    /// backpressure and cooperative cancellation as the default path. Falls back
+    /// to [`Runtime::run_plan`] when there is no pool or its capacity is smaller
+    /// than the graph node count.
+    pub fn run_plan_pooled(&self, plan: &ExecutionPlan, values: Vec<Value>) -> Result<RunResult> {
+        match self.pool.as_ref() {
+            Some(pool) if pool.capacity() >= plan.nodes.len() => {
+                self.run_plan_inner(plan, values, RunInstruments::default(), Some(pool))
+            }
+            _ => self.run_plan(plan, values),
+        }
     }
 
     /// Opt-in single-frame execution on the calling thread.
@@ -956,10 +1143,8 @@ impl Runtime {
         &self,
         plan: &ExecutionPlan,
         values: Vec<Value>,
-        profile: Option<ProfileStore>,
-        trace: Option<TraceStore>,
-        transport: Option<TransportStore>,
-        edge_store: Option<EdgeStore>,
+        instruments: RunInstruments,
+        pool: Option<&WorkerPool>,
     ) -> Result<RunResult> {
         let expected = plan.nodes[plan.source].unit.outputs()[0].data_type;
         for (index, value) in values.iter().enumerate() {
@@ -983,66 +1168,121 @@ impl Runtime {
         }
 
         let (mut inbound, mut outbound) = wire_channels(plan);
+        let mut workers = Vec::with_capacity(plan.nodes.len());
+        let mut source_values = Some(values);
+        for (index, node) in plan.nodes.iter().enumerate() {
+            let inputs: Vec<_> = inbound[index]
+                .iter_mut()
+                .map(|receiver| receiver.take().expect("validated input is connected"))
+                .collect();
+            let worker = Worker {
+                node_id: node.id.clone(),
+                unit: Arc::clone(&node.unit),
+                config: node.config.clone(),
+                inputs,
+                outputs: std::mem::take(&mut outbound[index]),
+                source_values: if index == plan.source {
+                    source_values.take()
+                } else {
+                    None
+                },
+                source_stream: None,
+                captures: Arc::clone(&captures),
+                egress: None,
+                cancelled: Arc::clone(&cancelled),
+                errors: Arc::clone(&errors),
+                profile: instruments.profile.clone(),
+                trace: instruments.trace.clone(),
+                transport: instruments.transport.clone(),
+                edge_store: instruments.edge_store.clone(),
+            };
+            workers.push((node.id.clone(), worker));
+        }
 
-        std::thread::scope(|scope| {
-            let mut handles = Vec::with_capacity(plan.nodes.len());
-            let mut source_values = Some(values);
-            for (index, node) in plan.nodes.iter().enumerate() {
-                let inputs: Vec<_> = inbound[index]
-                    .iter_mut()
-                    .map(|receiver| receiver.take().expect("validated input is connected"))
-                    .collect();
-                let worker = Worker {
-                    node_id: node.id.clone(),
-                    unit: Arc::clone(&node.unit),
-                    config: node.config.clone(),
-                    inputs,
-                    outputs: std::mem::take(&mut outbound[index]),
-                    source_values: if index == plan.source {
-                        source_values.take()
-                    } else {
-                        None
-                    },
-                    source_stream: None,
-                    captures: Arc::clone(&captures),
-                    egress: None,
-                    cancelled: Arc::clone(&cancelled),
-                    errors: Arc::clone(&errors),
-                    profile: profile.clone(),
-                    trace: trace.clone(),
-                    transport: transport.clone(),
-                    edge_store: edge_store.clone(),
-                };
-                let failing_node_id = node.id.clone();
-                let worker_errors = Arc::clone(&errors);
-                let worker_cancelled = Arc::clone(&cancelled);
-                handles.push(scope.spawn(move || {
-                    // Keep the worker (and its edge endpoints) alive until the
-                    // failure is recorded, so upstream never mistakes a
-                    // shutdown caused by this node for an independent error.
-                    let mut worker = worker;
-                    if let Err(error) = worker.execute() {
-                        remember_error(
-                            &worker_errors,
-                            &worker_cancelled,
-                            FlowError::NodeExecution {
-                                node_id: failing_node_id,
-                                message: error.to_string(),
-                            },
-                        );
+        match pool {
+            Some(pool) if pool.capacity() >= plan.nodes.len() => {
+                let worker_count = workers.len();
+                // Completion slots match the task count, so task/result signalling
+                // never buffers beyond the pool capacity.
+                let (done_tx, done_rx) = bounded::<()>(worker_count.max(1));
+                let mut submit_error = None;
+                for (failing_node_id, worker) in workers {
+                    let worker_errors = Arc::clone(&errors);
+                    let worker_cancelled = Arc::clone(&cancelled);
+                    let done_tx = done_tx.clone();
+                    let task: PoolTask = Box::new(move || {
+                        // Keep the worker (and its edge endpoints) alive until the
+                        // failure is recorded, then always signal completion so the
+                        // run cannot hang even if the unit panics.
+                        let mut worker = worker;
+                        match catch_unwind(AssertUnwindSafe(|| worker.execute())) {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => remember_error(
+                                &worker_errors,
+                                &worker_cancelled,
+                                FlowError::NodeExecution {
+                                    node_id: failing_node_id,
+                                    message: error.to_string(),
+                                },
+                            ),
+                            Err(_) => remember_error(
+                                &worker_errors,
+                                &worker_cancelled,
+                                FlowError::Execution("worker thread panicked".to_owned()),
+                            ),
+                        }
+                        let _ = done_tx.send(());
+                    });
+                    if let Err(error) = pool.submit(task) {
+                        submit_error = Some(error);
+                        break;
                     }
-                }));
-            }
-            for handle in handles {
-                if handle.join().is_err() {
-                    remember_error(
-                        &errors,
-                        &cancelled,
-                        FlowError::Execution("worker thread panicked".to_owned()),
-                    );
+                }
+                drop(done_tx);
+                for _ in 0..worker_count {
+                    if done_rx.recv().is_err() {
+                        break;
+                    }
+                }
+                if let Some(error) = submit_error {
+                    remember_error(&errors, &cancelled, error);
                 }
             }
-        });
+            _ => {
+                std::thread::scope(|scope| {
+                    let mut handles = Vec::with_capacity(workers.len());
+                    for (failing_node_id, worker) in workers {
+                        let worker_errors = Arc::clone(&errors);
+                        let worker_cancelled = Arc::clone(&cancelled);
+                        handles.push(scope.spawn(move || {
+                            // Keep the worker (and its edge endpoints) alive until
+                            // the failure is recorded, so upstream never mistakes a
+                            // shutdown caused by this node for an independent error.
+                            let mut worker = worker;
+                            if let Err(error) = worker.execute() {
+                                remember_error(
+                                    &worker_errors,
+                                    &worker_cancelled,
+                                    FlowError::NodeExecution {
+                                        node_id: failing_node_id,
+                                        message: error.to_string(),
+                                    },
+                                );
+                            }
+                        }));
+                    }
+                    for handle in handles {
+                        if handle.join().is_err() {
+                            remember_error(
+                                &errors,
+                                &cancelled,
+                                FlowError::Execution("worker thread panicked".to_owned()),
+                            );
+                        }
+                    }
+                });
+            }
+        }
 
         if let Some(error) = errors.lock().expect("error mutex poisoned").take() {
             return Err(error);

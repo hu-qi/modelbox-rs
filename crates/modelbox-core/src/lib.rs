@@ -37,8 +37,9 @@ pub use flow_unit::{FlowRegistry, FlowUnit, FlowUnitDescriptor, PortDef, PortDes
 pub use graph::{EdgeSpec, ExecutionPlan, GraphSpec, NodeSpec};
 pub use memstat::{process_memory, ProcessMemory};
 pub use runtime::{
-    EdgeChannelProfile, EdgeDeliveryEvent, EdgeTracedRun, NodeProfile, NodeTransportProfile,
-    ProfiledRun, RunResult, Runtime, TraceEvent, TracedRun, TransportProfiledRun,
+    worker_pool_live_threads, EdgeChannelProfile, EdgeDeliveryEvent, EdgeTracedRun, NodeProfile,
+    NodeTransportProfile, ProfiledRun, RunResult, Runtime, TraceEvent, TracedRun,
+    TransportProfiledRun,
 };
 pub use stream::{FrameId, StreamFrame, StreamOptions, StreamSession, StreamSummary};
 pub use value::{DataType, TensorF32, TensorI64, Value};
