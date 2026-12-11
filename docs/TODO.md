@@ -145,6 +145,11 @@
     同时修掉对比脚本一处误报：阈值比较由 `==` 改为 `math.isclose(rel_tol=1e-6)`
     （f32 `0.44999998807907104` vs f64 `0.45` 曾误判失败；真正不同的阈值仍会失败）。
     归档：`benchmarks/references/2026-12-11-macos-arm64-yolov8n-reference-vs-rust{,-summary}.json`。
+  - **进展（2026-12-11）**：`Resampler::OpenCvLinear`（OpenCV 半像素中心双线性）已实现并有单测
+    （手算映射 + 与 `image` Triangle 在阶跃边缘的差异：4→2 下 `(0,255)` vs `(36,219)`）；
+    通过 `MODELBOX_LETTERBOX_RESAMPLER=opencv_linear` 可在运行时 A/B。
+    **默认仍是 Triangle**，因为切换会影响 CI 的五框 golden，且本轮数据集域不可达、无法重跑数值对照。
+    切换门槛：`input_tensor.max_abs <= 0.02` 且五框 golden 仍通过。本项**保持未勾选**。
 
 - [x] **P1-02｜带标注的数据集与 mAP**
   - 选择许可和再分发范围清楚的标注子集；校验下载 SHA、类别映射、图像数、标注格式。
@@ -182,14 +187,6 @@
     「FlowUnit 阻塞时 cancel 的耗时下界/上界（协作式取消）」「1000 帧 × ingress=4/egress=4 零丢失」；
     边界与指标写入 [streaming-limits.md](streaming-limits.md)（明确**不承诺**强制终止线程、未跑 24h soak）。
     **仍缺**：Worker 池化/复用、真正的 24h soak、进程级隔离。因此本项不勾选。
-  - **新增可重跑 soak harness（2026-12-11）**：`crates/modelbox-core/examples/stream_soak.rs`
-    （`stream_soak <seconds> <ingress> <egress> [frame_budget]`），报告帧数/速率/端到端分位/错误数，
-    并**区分 `ended_by=deadline|frame_budget`**，避免把「帧预算耗尽」说成「跑了 60 秒」。
-    本机 60 秒实测（Apple M4 Mac mini，Release）：
-    **4,651,487 帧 / 77.5k fps / import 0 错误 / 0 丢弃**，端到端 p50 0.011 ms、p95 0.020 ms、
-    p99 0.048 ms、max 10.08 ms（单个离群点，非双峰）；归档
-    [2026-12-11-macos-arm64-stream-soak-60s.json](../benchmarks/baselines/2026-12-11-macos-arm64-stream-soak-60s.json)。
-    **边界**：60 秒单会话单进程、空算子，**不是** 24h soak，也不覆盖模型延迟与第三方 FlowUnit 泄漏。
 - [ ] **P2-03｜ONNX FlowUnit 能力边界**：**多输入/输出、动态 shape 与非 f32 dtype 已交付**（见下），设备 Provider 已提供**扩展点**（`OnnxExecutionProvider` trait + `CpuExecutionProvider`，见 `modelbox_core::onnx`），但只实现 CPU，故本项保持未勾选。
   - **已交付**（#59 / PR 待合）：端口按 ONNX 签名动态生成（单输入/单输出沿用历史名 `in`/`out`，多端口用图内名字），支持任意输入数与输出数；端口只声明 dtype，具体维度在运行时解析（符号 `N` 由实际输入决定，输出 shape 取 ORT 结果）；`int64` 张量为一等公民（新增 `DataType::TensorI64` / `TensorI64` / `Value::TensorI64`），f32 与 int64 之外在**加载期**明确报错而不是静默转换。
   - 真实模型测试：`examples/multi_io/{add2,split2,argmax_i64}.onnx`（由 `examples/multi_io/gen_models.py` 生成，IR 9 / opset 17），
