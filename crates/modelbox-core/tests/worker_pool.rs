@@ -342,3 +342,149 @@ fn pool_drop_reclaims_threads_across_repeated_start_stop_cycles() {
         );
     }
 }
+
+/// Regression: two threads calling `run_plan_pooled` on the *same* pooled
+/// runtime used to deadlock.
+///
+/// The pool delivers tasks through a channel bounded by the pool capacity, which
+/// is sized for a single run's node count. Two interleaved runs put more tasks in
+/// that channel than the pool has threads: a node blocked in `receive` holds its
+/// thread while its own upstream task is still queued, and every pool thread can
+/// end up blocked. Nothing in the type system stops this because `Runtime` is
+/// `Sync` and `run_plan_pooled` takes `&self`.
+///
+/// The contract is run-level serialization: a second concurrent pooled run
+/// reports an explicit error instead of hanging.
+#[test]
+fn concurrent_pooled_runs_on_shared_runtime_never_deadlock() {
+    let _guard = pool_guard();
+    let spec = graph(HELLO);
+    // Pool exactly as large as the graph: the condition under which the pooled
+    // path is actually used, and the condition that made the interleaving fatal.
+    let capacity = spec.nodes.len();
+    let runtime = Arc::new(Runtime::with_worker_pool(capacity));
+    let plan = Arc::new(runtime.compile(&spec).unwrap());
+    let expected = runtime.run_plan(&plan, text_frames(200)).unwrap();
+
+    let outcomes = within(Duration::from_secs(30), {
+        let runtime = Arc::clone(&runtime);
+        let plan = Arc::clone(&plan);
+        move || {
+            let handles: Vec<_> = (0..2)
+                .map(|_| {
+                    let runtime = Arc::clone(&runtime);
+                    let plan = Arc::clone(&plan);
+                    std::thread::spawn(move || {
+                        (0..20)
+                            .map(|_| runtime.run_plan_pooled(&plan, text_frames(200)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("runner thread must not panic"))
+                .collect::<Vec<_>>()
+        }
+    });
+
+    let mut succeeded = 0;
+    for round in outcomes {
+        for outcome in round {
+            match outcome {
+                Ok(result) => {
+                    succeeded += 1;
+                    assert_eq!(result.input_count, expected.input_count);
+                    assert_eq!(result.outputs, expected.outputs);
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    assert!(
+                        message.contains("already running"),
+                        "a concurrent run may only fail with the documented busy error, got: {message}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(succeeded > 0, "at least one concurrent run must succeed");
+}
+
+/// A second pooled run started while one is in flight must fail fast with the
+/// documented busy error, not block on the task channel.
+#[test]
+fn second_pooled_run_reports_busy_instead_of_blocking() {
+    let _guard = pool_guard();
+    let mut spec = graph(HELLO);
+    replace_node_unit(&mut spec, 1, "test.signal");
+
+    let started = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut registry = FlowRegistry::default();
+    registry
+        .register(Arc::new(SignalingUnit {
+            started: Arc::clone(&started),
+        }))
+        .unwrap();
+    let mut runtime = Runtime::with_worker_pool(8);
+    *runtime.registry_mut() = registry;
+    let runtime = Arc::new(runtime);
+
+    let plan = Arc::new(runtime.compile(&spec).unwrap());
+    let background = {
+        let runtime = Arc::clone(&runtime);
+        let plan = Arc::clone(&plan);
+        std::thread::spawn(move || runtime.run_plan_pooled(&plan, text_frames(4)))
+    };
+
+    // Wait until the background run is demonstrably inside a flow unit, i.e. it
+    // holds the run slot.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while started.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "background pooled run never reached the flow unit"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let error = within(Duration::from_secs(5), {
+        let runtime = Arc::clone(&runtime);
+        let plan = Arc::clone(&plan);
+        move || runtime.run_plan_pooled(&plan, text_frames(4)).unwrap_err()
+    });
+    let message = error.to_string();
+    assert!(
+        message.contains("already running"),
+        "expected the documented busy error, got: {message}"
+    );
+
+    let result = background
+        .join()
+        .expect("background run must not panic")
+        .expect("background run must still succeed");
+    assert_eq!(result.input_count, 4);
+}
+
+/// Signals that a run has entered a flow unit, then blocks briefly so the run
+/// slot is observably held.
+struct SignalingUnit {
+    started: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl FlowUnit for SignalingUnit {
+    fn name(&self) -> &'static str {
+        "test.signal"
+    }
+    fn inputs(&self) -> &'static [PortDef] {
+        &TEXT_IN
+    }
+    fn outputs(&self) -> &'static [PortDef] {
+        &TEXT_OUT
+    }
+    fn process(&self, inputs: &[Value], _config: &JsonValue) -> Result<Vec<Value>> {
+        self.started
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(50));
+        Ok(inputs.to_vec())
+    }
+}

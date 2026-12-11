@@ -287,14 +287,41 @@ impl Drop for PoolThreadGuard {
 ///
 /// The pool only reuses threads. Every run still builds its own worker-scoped
 /// context (captures, cancellation flag, first-error slot, bounded edge
-/// channels), so no mutable run state is shared between invocations. Tasks are
-/// delivered through a bounded channel sized to the pool capacity; callers only
-/// use the pool when its capacity is at least the graph node count, so enqueueing
-/// never starves a node that another pool thread is about to run.
+/// channels), so no mutable run state is shared between invocations.
+///
+/// **One run at a time.** Tasks are delivered through a channel bounded by the
+/// pool capacity, and callers only use the pool when its capacity is at least
+/// the graph node count. Both bounds are sized for a *single* run: `node_count`
+/// tasks fit in the channel and can be handed to `node_count <= capacity`
+/// threads, so enqueueing never starves a node that another pool thread is about
+/// to run. Interleaving two runs breaks that invariant — together they enqueue
+/// more tasks than the channel holds and more waiters than there are threads, so
+/// a node blocked in `receive` can hold its thread while its own upstream task is
+/// still queued with no free worker left to run it. That is a hard deadlock, and
+/// nothing in the type system prevents it: [`Runtime`] is `Sync` and the pooled
+/// entry points take `&self`.
+///
+/// [`WorkerPool::try_begin_run`] therefore pins the pool to one run at a time. A
+/// concurrent or reentrant pooled run gets an explicit "already running" error
+/// instead of hanging.
 struct WorkerPool {
     capacity: usize,
     sender: Mutex<Option<Sender<PoolTask>>>,
     workers: Mutex<Vec<JoinHandle<()>>>,
+    /// Owned by whichever run is currently executing on the pool.
+    run_slot: AtomicBool,
+}
+
+/// Proof that the owning run exclusively holds the pool; released on drop, so an
+/// error or panic on the run path cannot leave the pool permanently claimed.
+struct PoolRunGuard<'a> {
+    run_slot: &'a AtomicBool,
+}
+
+impl Drop for PoolRunGuard<'_> {
+    fn drop(&mut self) {
+        self.run_slot.store(false, Ordering::Release);
+    }
 }
 
 impl WorkerPool {
@@ -327,11 +354,36 @@ impl WorkerPool {
             capacity,
             sender: Mutex::new(Some(sender)),
             workers: Mutex::new(workers),
+            run_slot: AtomicBool::new(false),
         }
     }
 
     fn capacity(&self) -> usize {
         self.capacity
+    }
+
+    /// Claim the pool for one run, or report that another run already holds it.
+    ///
+    /// Fails fast rather than waiting: a queued second run would not be safe (see
+    /// the deadlock note on [`WorkerPool`]) and blocking here would turn a caller's
+    /// mistake into an unbounded hang.
+    fn try_begin_run(&self) -> Result<PoolRunGuard<'_>> {
+        if self
+            .run_slot
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return Err(FlowError::Execution(
+                "worker pool runtime is already running a pooled run; \
+                 a pooled runtime executes one run at a time, so concurrent or \
+                 reentrant run_plan_pooled/run_many_pooled calls are refused \
+                 instead of deadlocking"
+                    .to_owned(),
+            ));
+        }
+        Ok(PoolRunGuard {
+            run_slot: &self.run_slot,
+        })
     }
 
     fn submit(&self, task: PoolTask) -> Result<()> {
@@ -797,6 +849,10 @@ impl Runtime {
     /// graph's node count. Otherwise they transparently fall back to the scoped
     /// thread path to avoid starving a bounded edge whose consumer has no free
     /// pool thread.
+    ///
+    /// The pool is sized for one run at a time: see the `# Concurrency` section on
+    /// [`Runtime::run_plan_pooled`]. Use one runtime per thread if you need
+    /// parallel workloads.
     pub fn with_worker_pool(capacity: usize) -> Self {
         Self {
             registry: FlowRegistry::default(),
@@ -841,7 +897,9 @@ impl Runtime {
     /// Opt-in pooled equivalent of [`Runtime::run_many`].
     ///
     /// Falls back to the default scoped thread path when this runtime has no
-    /// worker pool or when the pool is smaller than the compiled graph.
+    /// worker pool or when the pool is smaller than the compiled graph. Like
+    /// [`Runtime::run_plan_pooled`], it runs one pooled run at a time and reports
+    /// an error if called again while a pooled run is still in flight.
     pub fn run_many_pooled(&self, spec: &GraphSpec, values: Vec<Value>) -> Result<RunResult> {
         let plan = self.compile(spec)?;
         self.run_plan_pooled(&plan, values)
@@ -998,9 +1056,23 @@ impl Runtime {
     /// backpressure and cooperative cancellation as the default path. Falls back
     /// to [`Runtime::run_plan`] when there is no pool or its capacity is smaller
     /// than the graph node count.
+    ///
+    /// # Concurrency
+    ///
+    /// A pooled runtime executes **one run at a time**. Calling this (or
+    /// [`Runtime::run_many_pooled`]) while another pooled run is in flight on the
+    /// same runtime returns [`FlowError::Execution`] rather than waiting. The
+    /// pool's task channel and thread count are both sized for a single run's
+    /// node count, so overlapping runs would enqueue more tasks than there are
+    /// threads and deadlock. Callers that need parallel workloads should use one
+    /// runtime per thread; the default `run` / `run_plan` paths are unaffected and
+    /// stay freely concurrent.
     pub fn run_plan_pooled(&self, plan: &ExecutionPlan, values: Vec<Value>) -> Result<RunResult> {
         match self.pool.as_ref() {
             Some(pool) if pool.capacity() >= plan.nodes.len() => {
+                // Hold the pool for the whole run; released on drop, so a failure
+                // or panic on the run path cannot leave the pool claimed.
+                let _slot = pool.try_begin_run()?;
                 self.run_plan_inner(plan, values, RunInstruments::default(), Some(pool))
             }
             _ => self.run_plan(plan, values),
