@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "measurement_date": "2026-12-11",
+    "issue": "https://github.com/hu-qi/modelbox-rs/issues/100",
+    "purpose": "量化「JPEG 解码器差异」单独造成的 raw 框坐标偏移，作为逐格式容差的实测依据",
+    "host": {
+      "os": "macOS",
+      "version": "27.2.1",
+      "arch": "arm64",
+      "model": "Mac mini (Mac16,10), Apple M4, 16 GB"
+    },
+    "inputs": {
+      "image": "probe-810x1080.png 的 JPEG q95 版本（同一探针图，仅编码格式不同）",
+      "image_sha256": "94d125d8be2b4e6e470e06be1d039f155e8aea6b844634924454f4d9375e9ee5",
+      "resampler_both_sides": "OpenCvLinear（两侧一致，因此残余只能来自解码器）"
+    }
+  },
+  "results": {
+    "input_tensor_max_abs": 0.011757,
+    "raw_group_boxes_max_abs_px": 3.88214,
+    "raw_group_scores_max_abs": 0.0039,
+    "detections_max_box_delta_px": 0.10781,
+    "detections_max_confidence_delta": 0.00351,
+    "verdict_with_default_tolerance": {
+      "passed": false,
+      "failed": [
+        "raw_output.group_boxes.max_abs",
+        "raw_output.tensor_max_abs"
+      ]
+    },
+    "verdict_with_jpeg_profile": {
+      "passed": true,
+      "failed": []
+    }
+  },
+  "finding": "两侧都用 OpenCvLinear 时，input 差 0.0118（= 3 个 u8 级，正是 JPEG 解码差异），NMS 后的框只差 0.108 px、置信度差 0.0035 —— 用户可见结果几乎一致；但 NMS 之前的**原始框坐标**差 3.88 px，纯粹由解码噪声传播放大。因此 raw 框容差 2.0 px 在 JPEG 输入下不可达是**解码器**问题，与重采样无关；对 JPEG 采用 5.0 px（实测 3.88 + 余量），其余轴（input ≤0.02、scores ≤0.02、post-NMS ≤12 px）保持不变。",
+  "limitations": [
+    "JPEG 编码质量固定为 q95；其它质量下解码差异可能不同。",
+    "探针图是合成图（1 个检测），未覆盖多目标 NMS 竞争。",
+    "仅 macOS arm64；不同 libjpeg-turbo 版本可能给出不同量级。"
+  ]
+}
