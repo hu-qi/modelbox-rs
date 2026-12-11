@@ -192,3 +192,18 @@ Consequences and honest status:
 
 Recorded artefacts: `benchmarks/references/2026-12-11-macos-arm64-yolov8n-reference-vs-rust.json`
 (comparator output) and `...-summary.json` (host, commands, distribution, finding).
+
+## Diagnosing a failing axis
+
+`compare_yolov8n_reference.py` reports `p50_abs` / `p90_abs` / `p99_abs` alongside `max_abs`, so you can tell
+"every pixel drifts a little" (preprocessing family difference) from "a few pixels drift a lot"
+(likely a spatial offset). Add `--worst-pixels N` to also dump the N largest per-element deltas with their
+flat index, which is what exposed the half-pixel shift in the 2026-12-11 report:
+
+```bash
+python3 scripts/compare_yolov8n_reference.py --reference ref.json --trace rust-trace/trace.json \
+  --reference-dump ref-dump --trace-dump rust-trace --worst-pixels 5 --json cmp.json
+```
+
+`worst` is omitted unless `--worst-pixels` is passed (the raw tensors have millions of elements; the JSON must
+stay reviewable).

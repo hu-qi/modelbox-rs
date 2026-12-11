@@ -15,6 +15,7 @@ implicit widening: a breached tolerance is reported as a failed axis and, with
 import argparse
 import array
 import hashlib
+import heapq
 import json
 import math
 import sys
@@ -76,32 +77,50 @@ def read_f32_le(path):
     return values, raw
 
 
-def tensor_diff(left_path, right_path):
+def tensor_diff(left_path, right_path, worst=0):
     left, left_raw = read_f32_le(left_path)
     right, right_raw = read_f32_le(right_path)
     if len(left) != len(right):
         raise ValueError("tensor element count differs: %d vs %d" % (len(left), len(right)))
-    maximum = 0.0
-    total_abs = 0.0
-    above_limit = 0
-    nonzero = 0
-    for a, b in zip(left, right):
-        delta = abs(a - b)
-        total_abs += delta
-        if delta > 0.0:
-            nonzero += 1
-            if delta > maximum:
-                maximum = delta
-    return {
+    deltas = [abs(a - b) for a, b in zip(left, right)]
+    maximum = max(deltas) if deltas else 0.0
+    total_abs = sum(deltas)
+    nonzero = sum(1 for delta in deltas if delta > 0.0)
+
+    # 分布统计（P1-01：判断「差异是普遍的还是一两个离群点」必需；只给 max 会误判）
+    ordered = sorted(deltas)
+    def percentile(pct):
+        if not ordered:
+            return 0.0
+        index = max(0, min(len(ordered) - 1, int(math.ceil(pct / 100.0 * len(ordered))) - 1))
+        return ordered[index]
+
+    result = {
         "count": len(left),
         "left_sha256": hashlib.sha256(left_raw).hexdigest(),
         "right_sha256": hashlib.sha256(right_raw).hexdigest(),
         "identical": hashlib.sha256(left_raw).hexdigest() == hashlib.sha256(right_raw).hexdigest(),
         "max_abs": maximum,
-        "mean_abs": total_abs / len(left),
+        "mean_abs": total_abs / len(left) if left else 0.0,
+        "p50_abs": percentile(50),
+        "p90_abs": percentile(90),
+        "p99_abs": percentile(99),
         "nonzero_elements": nonzero,
-        "nonzero_fraction": nonzero / float(len(left)),
+        "nonzero_fraction": nonzero / float(len(left)) if left else 0.0,
     }
+    if worst > 0 and deltas:
+        top = heapq.nlargest(worst, range(len(deltas)), key=lambda i: deltas[i])
+        result["worst"] = [
+            {
+                "index": int(i),
+                # CHW 张量按 channel/row/col 反解（1x3x640x640 时 shape 由调用方给出；缺省只报 index）
+                "delta_abs": deltas[i],
+                "left": left[i],
+                "right": right[i],
+            }
+            for i in top
+        ]
+    return result
 
 
 def stats_delta(left, right):
@@ -269,7 +288,7 @@ def provenance_checks(reference, other, model, image):
 
 
 def run_comparison(reference, other, model=None, image=None, reference_dump=None,
-                   trace_dump=None, tolerances=None):
+                   trace_dump=None, tolerances=None, worst_pixels=0):
     tolerances = dict(DEFAULT_TOLERANCES, **(tolerances or {}))
     results = []
     results.extend(provenance_checks(reference, other, model, image))
@@ -282,9 +301,11 @@ def run_comparison(reference, other, model=None, image=None, reference_dump=None
     if reference_dump and trace_dump:
         import os
         input_diff = tensor_diff(os.path.join(reference_dump, "preprocess-chw-f32.bin"),
-                                 os.path.join(trace_dump, "preprocess-chw-f32.bin"))
+                                 os.path.join(trace_dump, "preprocess-chw-f32.bin"),
+                                 worst=worst_pixels)
         raw_diff = tensor_diff(os.path.join(reference_dump, "raw-output-f32.bin"),
-                               os.path.join(trace_dump, "raw-output-f32.bin"))
+                               os.path.join(trace_dump, "raw-output-f32.bin"),
+                               worst=worst_pixels)
         tensor_results = {"input": input_diff, "raw": raw_diff}
         results.append(check("input_tensor.max_abs", input_diff["max_abs"],
                              tolerances["input_pixel_max_abs"],
@@ -379,6 +400,9 @@ def main(argv):
     parser.add_argument("--json", dest="json_out", default=None)
     parser.add_argument("--markdown", dest="markdown_out", default=None)
     parser.add_argument("--fail-on-exceed", action="store_true")
+    parser.add_argument("--worst-pixels", type=int, default=0,
+                        help="report the N largest per-element tensor deltas with their flat index "
+                             "(P1-01：区分「普遍差异」与「少量离群点」；0 = 不输出)")
     args = parser.parse_args(argv)
 
     reference = json.load(open(args.reference, encoding="utf-8"))
@@ -413,6 +437,7 @@ def main(argv):
         }
 
     comparison = run_comparison(reference, other, model=args.model, image=args.image,
+                                worst_pixels=max(0, args.worst_pixels),
                                 reference_dump=args.reference_dump, trace_dump=args.trace_dump,
                                 tolerances=tolerances)
     if args.json_out:
